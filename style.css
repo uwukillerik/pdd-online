@@ -55,3 +55,35 @@
  #lightbox figure{max-height:75dvh}
 }
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+
+/* The header switch is the same size on desktop and touch screens. */
+.bar-actions{display:flex;align-items:center;gap:8px;flex:none}
+.theme-toggle{display:grid;place-items:center;width:44px;height:44px;border:1px solid #45635a;border-radius:12px;background:#1b322d;color:#dcf3e4;flex:none}
+.theme-toggle:hover{background:#29473e}
+.theme-toggle svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.theme-toggle .sun,:root[data-theme=dark] .theme-toggle .moon{display:none}
+:root[data-theme=dark] .theme-toggle .sun{display:block}
+@media(max-width:340px){.bar-actions{gap:5px}.badge{font-size:.75rem;padding:4px 7px}.brand{gap:7px}}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{
+ color-scheme:dark;color:#e8f0eb;background:#0d1514;
+ --ink:#e8f0eb;--muted:#b0c2b8;--hair:#334940;--accent:#a6dec0;--deep:#101c1b;
+ --surface:#172421;--surface-up:#1d2e29;--field-border:#476457;--answer:#1e3929;--answer-ink:#b3efb4;
+}
+:root[data-theme=dark] :is(.searchbox,.card,.state,.photo,.examples button,#more,#returnSearch,dialog,.image-panel button,dialog button){background:var(--surface);color:var(--ink)}
+:root[data-theme=dark] :is(.photo,.examples button,#more,#returnSearch){border-color:var(--field-border);color:var(--accent)}
+:root[data-theme=dark] :is(.photo,.examples button,#more,#returnSearch):hover{background:#294036}
+:root[data-theme=dark] .field{background:#101e1a;border-color:var(--field-border)}
+:root[data-theme=dark] .field input::placeholder{color:#a9bdb1}
+:root[data-theme=dark] :is(.packs,.image-panel){background:var(--surface-up)}
+:root[data-theme=dark] .packs button[aria-pressed=true]{background:#345745;color:#f2fbf4}
+:root[data-theme=dark] .meta b{background:#29473a;color:#c8efd7}
+:root[data-theme=dark] .answer{background:var(--answer);border-left-color:#8dd887}
+:root[data-theme=dark] :is(.answer b,.why b,li.right){color:var(--answer-ink)}
+:root[data-theme=dark] .why p{color:#c2d4cb}
+:root[data-theme=dark] :is(.why a,.image-panel #photoResults){color:var(--accent)}
+:root[data-theme=dark] :is(.state,.card details){color:var(--muted)}
+:root[data-theme=dark] :is(button,a,summary,input):focus-visible{outline-color:#94d7ad}
+:root[data-theme=dark] .field:focus-within{outline-color:#94d7ad}
+:root[data-theme=dark] .searchbox{box-shadow:0 9px 22px #0003}
+:root[data-theme=dark] #lightbox figure{background:#f1f5f1}

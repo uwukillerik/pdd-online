@@ -10,14 +10,34 @@ let mode='', engine, matches=[], shown=0, query='', ocr='', hashes=[], imageURL=
 const results=$('result'), input=$('query');
 const handheld=matchMedia('(max-width:680px)');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const themeToggle=$('themeToggle');
+function applyTheme(theme,save=false){
+ document.documentElement.dataset.theme=theme;
+ themeToggle.setAttribute('aria-pressed',String(theme==='dark'));
+ document.querySelector('meta[name="theme-color"]').content=theme==='dark'?'#0d1514':'#101c1b';
+ if(save)try{localStorage.setItem('pdd-poisk-theme',theme);}catch{}
+}
+applyTheme(document.documentElement.dataset.theme==='dark'?'dark':'light');
+themeToggle.addEventListener('click',()=>applyTheme(document.documentElement.dataset.theme==='dark'?'light':'dark',true));
+let searchTimer=0,composing=false;
+function cancelLiveSearch(){clearTimeout(searchTimer);searchTimer=0;}
+function readQuery(){
+ const value=input.value.trim();
+ if(value&&imageURL)clearPhoto();
+ query=value;
+}
+function liveSearch(){
+ cancelLiveSearch();readQuery();
+ searchTimer=setTimeout(()=>{searchTimer=0;render();},165);
+}
+
 function jump(id){
  const box=$(id);box.scrollIntoView({block:'start',behavior:reduced.matches?'auto':'smooth'});
  if(id==='resultsPanel')box.focus({preventScroll:true});
 }
 function searchText(){
- const value=input.value.trim();if(value&&imageURL)clearPhoto();
- query=value;render();
- if(handheld.matches&&value){input.blur();requestAnimationFrame(()=>jump('resultsPanel'));}
+ cancelLiveSearch();readQuery();render();
+ if(handheld.matches&&query){input.blur();requestAnimationFrame(()=>jump('resultsPanel'));}
 }
 
 function card(d){
@@ -64,8 +84,10 @@ function render(){
  append();
 }
 $('form').addEventListener('submit',e=>{e.preventDefault();searchText();});
-input.addEventListener('search',()=>{query=input.value.trim();render();});
-document.querySelectorAll('[data-pack]').forEach(b=>b.addEventListener('click',()=>{mode=b.dataset.pack;document.querySelectorAll('[data-pack]').forEach(t=>t.setAttribute('aria-pressed',t===b));render();}));
+input.addEventListener('compositionstart',()=>{composing=true;cancelLiveSearch();});
+input.addEventListener('compositionend',()=>{composing=false;liveSearch();});
+input.addEventListener('input',e=>{if(!composing&&!e.isComposing)liveSearch();});
+document.querySelectorAll('[data-pack]').forEach(b=>b.addEventListener('click',()=>{cancelLiveSearch();readQuery();mode=b.dataset.pack;document.querySelectorAll('[data-pack]').forEach(t=>t.setAttribute('aria-pressed',t===b));render();}));
 document.querySelectorAll('[data-example]').forEach(b=>b.addEventListener('click',()=>{input.value=b.dataset.example;searchText();}));
 $('more').addEventListener('click',append);
 $('upload').addEventListener('click',()=>$('imageFile').click());
@@ -104,7 +126,7 @@ function resized(img){
  c.width=Math.max(1,Math.round(w*s));c.height=Math.max(1,Math.round(h*s));const cx=c.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,c.width,c.height);cx.drawImage(img,0,0,c.width,c.height);return c;
 }
 async function take(file){
- clearPhoto();input.value=query='';const seq=token;const status=$('ocrStatus'),progress=$('ocrProgress');
+ cancelLiveSearch();clearPhoto();input.value=query='';const seq=token;const status=$('ocrStatus'),progress=$('ocrProgress');
  progress.hidden=true;progress.removeAttribute('value');$('photoResults').hidden=true;
  if(!file)return;
  $('imagePanel').hidden=false;$('imageTitle').textContent='Фото для поиска';
