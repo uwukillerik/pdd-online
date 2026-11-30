@@ -41,7 +41,14 @@ function searchText(){
 }
 
 function card(d){
- const q=d.q,c=el('article','card'),m=el('div','meta');m.append(el('b','',q.k),el('span','','Билет '+q.b+' · вопрос '+q.n));
+ const q=d.q,c=el('article','card'),m=el('div','meta');
+ const tickets=d.tickets||[q];
+ const packs=[...new Set(tickets.map(t=>t.k))];
+ if(tickets.length===1)m.append(el('b','',q.k),el('span','','Билет '+q.b+' · вопрос '+q.n));
+ else for(const pack of packs){
+  const numbers=tickets.filter(t=>t.k===pack).map(t=>t.b+'/'+t.n).join(', ');
+  m.append(el('b','',pack),el('span','','Билет / вопрос: '+numbers));
+ }
  if(d.mode==='image')m.append(el('span','','· Похожая схема'));
  if(d.mode==='ocr'||d.mode==='both')m.append(el('span','','· Найдено по фото'));
  c.append(m,el('h3','',q.q));
@@ -163,5 +170,5 @@ for(const id of ['imageFile','cameraFile'])$(id).addEventListener('change',e=>{c
 document.addEventListener('paste',e=>{const f=[...(e.clipboardData?.files||[])].find(x=>x.type.startsWith('image/'));if(f){e.preventDefault();take(f);}});
 $('lightbox').addEventListener('click',e=>{if(e.target===$('lightbox'))e.target.close();});
 Promise.all([fetch('tickets.json').then(r=>{if(!r.ok)throw Error('catalogue');return r.json();}),fetch('rules.json').then(r=>r.ok?r.json():{}).catch(()=>({}))])
-.then(([data,r])=>{ruleText=r.rules||{};custom=r.answers||{};engine=PddSearch.create(data);render();})
+.then(([data,r])=>{ruleText=r.rules||{};custom=r.answers||{};engine=PddSearch.create(data,custom);render();})
 .catch(()=>{$('resultTitle').textContent='База не загрузилась';results.append(el('div','state','Обнови страницу, чтобы повторить загрузку.'));});

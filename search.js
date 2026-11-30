@@ -14,7 +14,57 @@ const synonyms=[
 const hexBits=h=>Array.from(h||'',n=>parseInt(n,16));
 const weights=[0,1,1,2,1,2,2,3,1,2,2,3,2,3,3,4];
 const dist=(a,b)=>a.reduce((n,x,i)=>n+weights[x^b[i]],0);
-function create(rows){
+// The duplicates below were verified against the shipped WebP bytes (SHA-256).
+// Never use the approximate photo hash to decide whether two questions are equal.
+const sameDiagram={
+  '0554':'0013','0555':'0014','0556':'0015','0559':'0018','0560':'0019','0563':'0022','0570':'0029',
+  '0571':'0030','0600':'0058','0602':'0060','0608':'0066','0612':'0070','0627':'0085','0632':'0090',
+  '0639':'0097','0640':'0098','0642':'0100','0653':'0111','0666':'0124','0667':'0125','0669':'0127',
+  '0676':'0134','0681':'0139','0683':'0141','0684':'0142','0696':'0154','0710':'0168','0712':'0170',
+  '0715':'0173','0723':'0182','0724':'0183','0734':'0193','0736':'0195','0738':'0197','0739':'0198',
+  '0743':'0202','0747':'0206','0749':'0208','0764':'0223','0765':'0224','0766':'0225','0776':'0235',
+  '0778':'0237','0781':'0240','0790':'0249','0791':'0250','0792':'0251','0793':'0252','0803':'0262',
+  '0805':'0264','0806':'0265','0807':'0266','0816':'0275','0819':'0278','0821':'0281','0830':'0290',
+  '0832':'0292','0833':'0293','0839':'0299','0847':'0307','0857':'0317','0858':'0318','0861':'0321',
+  '0862':'0322','0871':'0331','0876':'0336','0878':'0338','0884':'0344','0890':'0350','0897':'0357',
+  '0898':'0358','0899':'0359','0900':'0360','0909':'0369','0910':'0370','0912':'0372','0924':'0385',
+  '0925':'0386','0927':'0388','0937':'0398','0938':'0399','0947':'0408','0960':'0421','0967':'0428',
+  '0973':'0434','0975':'0436','0987':'0448','0989':'0450','0991':'0452','0993':'0454','1000':'0461',
+  '1001':'0462','1002':'0463','1004':'0465','1013':'0475','1014':'0476','1016':'0478','1030':'0491',
+  '1031':'0492','1046':'0506','1047':'0507','1057':'0517','1058':'0518',
+};
+const exact=s=>String(s??'').normalize('NFC').replace(/\s+/gu,' ').trim();
+const ticketKey=q=>[q.k,q.b,q.n].join('-');
+const exactList=values=>[...new Set((values||[]).map(exact))].sort();
+function duplicateKey(q,answers){
+ const key=ticketKey(q);
+ // Upstream #27: in both categories the diagram of 8/8 was reused for 10/8.
+ // Until the catalogue illustration is corrected, keep those distinct situations.
+ if(q.b===10&&q.n===8&&(q.k==='ABM'||q.k==='CD'))return 'isolated:'+key;
+ const name=/^diagrams\/(\d{4})\.webp$/.exec(q.i||'')?.[1];
+ const diagram=name?(sameDiagram[name]||name):q.i||null;
+ return JSON.stringify([exact(q.q),q.a.map(exact),q.c,diagram,exactList(q.t),exactList(q.r),exact(answers[key])]);
+}
+function create(rows,answers={}){
+ const groupByTicket=new Map(),catalogueGroups=new Map();
+ for(const q of rows){
+  const k=duplicateKey(q,answers);
+  groupByTicket.set(ticketKey(q),k);
+  if(!catalogueGroups.has(k))catalogueGroups.set(k,[]);
+  catalogueGroups.get(k).push(q);
+ }
+ function unique(results,pack,numbered=false){
+  const found=new Map();
+  for(const d of results){
+   const k=groupByTicket.get(ticketKey(d.q));
+   const previous=found.get(k);
+   if(previous){if(numbered)previous.tickets.push(d.q);continue;}
+   const tickets=numbered?[d.q]:catalogueGroups.get(k).filter(q=>!pack||q.k===pack);
+   found.set(k,{...d,tickets});
+  }
+  return [...found.values()];
+ }
+
  const docs=rows.map(q=>{
   const qt=clean(q.q);
   const topic=(q.t||[]).join(' ');
@@ -31,9 +81,9 @@ function create(rows){
   const ot=clean(ocr);const ow=[...new Set(terms(ot).map(stem))].slice(0,95);
   const variants=hashes.map(hexBits).filter(a=>a.length===32);
   const limited=docs.filter(d=>!pack||pack===d.q.k);
-  if(refs||numberOnly)return limited.filter(d=>refs?d.q.b===Number(refs[1])&&(!refs[2]||d.q.n===Number(refs[2])):d.q.n===Number(numberOnly[1])).map(d=>({q:d.q,mode:'number'}));
-  if(!norm&&!variants.length&&!ot)return limited.map(d=>({q:d.q,mode:''}));
-  if(norm&&!keys.length)return limited.filter(d=>d.qt.includes(norm)).map(d=>({q:d.q,mode:'text'}));
+  if(refs||numberOnly)return unique(limited.filter(d=>refs?d.q.b===Number(refs[1])&&(!refs[2]||d.q.n===Number(refs[2])):d.q.n===Number(numberOnly[1])).map(d=>({q:d.q,mode:'number'})),pack,true);
+  if(!norm&&!variants.length&&!ot)return unique(limited.map(d=>({q:d.q,mode:''})),pack);
+  if(norm&&!keys.length)return unique(limited.filter(d=>d.qt.includes(norm)).map(d=>({q:d.q,mode:'text'})),pack);
   const scored=limited.map(d=>{
    let ts=0,tmatch=0,ocrScore=0,om=0;
    if(norm){
@@ -59,8 +109,9 @@ function create(rows){
     mode:ts?'text':image&&ocrScore?'both':image?'image':ocrScore?'ocr':''};
   }).filter(d=>norm?d.ts>0:(d.ocrScore>=21||d.image>0));
   scored.sort((a,b)=>b.score-a.score||a.distance-b.distance);
-  if(!norm&&scored.length&&scored[0].score>=110)return scored.filter(d=>d.score>=Math.max(21,scored[0].score*.30)).slice(0,50);
-  return norm?scored:scored.slice(0,50);
+  if(!norm&&scored.length&&scored[0].score>=110)return unique(scored.filter(d=>d.score>=Math.max(21,scored[0].score*.30)),pack).slice(0,50);
+  const merged=unique(scored,pack);
+  return norm?merged:merged.slice(0,50);
  }
  return {find};
 }
