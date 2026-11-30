@@ -87,3 +87,8 @@
 :root[data-theme=dark] .field:focus-within{outline-color:#94d7ad}
 :root[data-theme=dark] .searchbox{box-shadow:0 9px 22px #0003}
 :root[data-theme=dark] #lightbox figure{background:#f1f5f1}
+
+.variant-choice{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px;font-size:.8rem;color:var(--muted)}
+.variant-choice button{min-height:36px;border:1px solid var(--hair);background:transparent;color:var(--muted);border-radius:8px;padding:4px 10px;font-weight:700}
+.variant-choice button[aria-pressed=true]{background:#e5f2e7;border-color:#76a984;color:#245838}
+:root[data-theme=dark] .variant-choice button[aria-pressed=true]{background:#29473a;border-color:#628c72;color:#c8efd7}

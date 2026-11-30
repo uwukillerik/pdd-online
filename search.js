@@ -36,22 +36,67 @@ const sameDiagram={
 const exact=s=>String(s??'').normalize('NFC').replace(/\s+/gu,' ').trim();
 const ticketKey=q=>[q.k,q.b,q.n].join('-');
 const exactList=values=>[...new Set((values||[]).map(exact))].sort();
+function canonicalDiagram(file){
+ const name=/^diagrams\/(\d{4})\.webp$/.exec(file||'')?.[1];
+ return name?(sameDiagram[name]||name):file||null;
+}
 function duplicateKey(q,answers){
  const key=ticketKey(q);
  // Upstream #27: in both categories the diagram of 8/8 was reused for 10/8.
  // Until the catalogue illustration is corrected, keep those distinct situations.
  if(q.b===10&&q.n===8&&(q.k==='ABM'||q.k==='CD'))return 'isolated:'+key;
- const name=/^diagrams\/(\d{4})\.webp$/.exec(q.i||'')?.[1];
- const diagram=name?(sameDiagram[name]||name):q.i||null;
- return JSON.stringify([exact(q.q),q.a.map(exact),q.c,diagram,exactList(q.t),exactList(q.r),exact(answers[key])]);
+ return JSON.stringify([exact(q.q),q.a.map(exact),q.c,canonicalDiagram(q.i),exactList(q.t),exactList(q.r),exact(answers[key])]);
 }
+// Within the same ticket/question number, the two categories often use a
+// different vehicle rendering or explanation. Compare the exercise itself;
+// preserve decimal punctuation, word order, every option and the answer key.
+const variantText=s=>exact(s).toLowerCase().replace(/ё/g,'е')
+ .replace(/[–—−]/gu,'-')
+ .replace(/(?<=\p{N})\s*-\s*(?=\p{N})/gu,'-')
+ .replace(/(?<=\p{L})-(?=\p{L})/gu,' ')
+ .replace(/(?<!\d),|,(?!\d)/gu,'')
+ .replace(/["«»„“”]/gu,'')
+ .replace(/[.!?:]+$/u,'').replace(/\s+/gu,' ').trim();
+const exerciseKey=q=>JSON.stringify([variantText(q.q),q.a.map(variantText),q.c]);
 function create(rows,answers={}){
- const groupByTicket=new Map(),catalogueGroups=new Map();
+ const groupByTicket=new Map(),catalogueGroups=new Map(), exactGroups=new Map();
+ const atPosition=new Map(), noImageExercises=new Map(), detailByTicket=new Map();
  for(const q of rows){
-  const k=duplicateKey(q,answers);
-  groupByTicket.set(ticketKey(q),k);
-  if(!catalogueGroups.has(k))catalogueGroups.set(k,[]);
-  catalogueGroups.get(k).push(q);
+  const k=ticketKey(q), id=duplicateKey(q,answers), stem=exerciseKey(q);
+  detailByTicket.set(k,JSON.stringify([exact(q.q),q.a.map(exact),q.c,
+   canonicalDiagram(q.i),exactList(q.t),exactList(q.r),exact(answers[k])]));
+  const position=q.b+'/'+q.n+'/'+stem+'/'+Boolean(q.i);
+  const local=atPosition.get(position)||[];
+  local.push(q);atPosition.set(position,local);
+  if(!q.i){const off=noImageExercises.get(stem)||[];off.push(q);noImageExercises.set(stem,off);}
+  if(!exactGroups.has(id))exactGroups.set(id,new Set());
+ }
+ function combine(pair){
+  if(pair.length!==2||pair[0].k===pair[1].k||pair.some(q=>groupByTicket.has(ticketKey(q))))return;
+  const ids=pair.map(q=>duplicateKey(q,answers)).sort();
+  const group='variants:'+JSON.stringify(ids);
+  for(const q of pair){
+   groupByTicket.set(ticketKey(q),group);
+   exactGroups.get(duplicateKey(q,answers)).add(group);
+  }
+ }
+ for(const pair of atPosition.values())combine(pair);
+ // For a unique text-only exercise across categories, an alternate location
+ // is accepted only with the same topics and matching rule context.
+ for(const pair of noImageExercises.values()){
+  if(pair.length!==2)continue;
+  const [a,b]=pair, topics=exactList(a.t), rules=exactList(a.r), otherRules=exactList(b.r);
+  if(!topics.length||JSON.stringify(topics)!==JSON.stringify(exactList(b.t)))continue;
+  if((!rules.length&&!otherRules.length)||rules.some(n=>otherRules.includes(n)))combine(pair);
+ }
+ for(const q of rows){
+  const k=ticketKey(q), id=duplicateKey(q,answers), targets=exactGroups.get(id);
+  // An exact copy can join a single established pair, but must never bridge
+  // two groups of variants at different ticket positions.
+  const group=groupByTicket.get(k)||(targets.size===1?[...targets][0]:'exact:'+id);
+  groupByTicket.set(k,group);
+  if(!catalogueGroups.has(group))catalogueGroups.set(group,[]);
+  catalogueGroups.get(group).push(q);
  }
  function unique(results,pack,numbered=false){
   const found=new Map();
@@ -62,9 +107,16 @@ function create(rows,answers={}){
    const tickets=numbered?[d.q]:catalogueGroups.get(k).filter(q=>!pack||q.k===pack);
    found.set(k,{...d,tickets});
   }
+  for(const item of found.values()){
+   const variants=new Map();
+   for(const q of [item.q,...item.tickets]){
+    const id=detailByTicket.get(ticketKey(q));
+    if(!variants.has(id))variants.set(id,q);
+   }
+   item.variants=[...variants.values()].sort((a,b)=>a.k.localeCompare(b.k)||a.b-b.b||a.n-b.n);
+  }
   return [...found.values()];
  }
-
  const docs=rows.map(q=>{
   const qt=clean(q.q);
   const topic=(q.t||[]).join(' ');

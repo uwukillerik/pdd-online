@@ -51,7 +51,29 @@ function card(d){
  }
  if(d.mode==='image')m.append(el('span','','· Похожая схема'));
  if(d.mode==='ocr'||d.mode==='both')m.append(el('span','','· Найдено по фото'));
- c.append(m,el('h3','',q.q));
+ c.append(m);
+ const content=el('div','card-content');
+ const variants=d.variants||[q];
+ if(variants.length>1){
+  const choices=el('div','variant-choice');
+  choices.setAttribute('role','group');choices.setAttribute('aria-label','Вариант задачи');
+  choices.append(el('span','','Вариант:'));
+  const buttons=variants.map(variant=>{
+   const label=variants.filter(t=>t.k===variant.k).length===1?variant.k:variant.k+' · '+variant.b+'/'+variant.n;
+   const b=el('button','',label);b.type='button';
+   b.setAttribute('aria-pressed',String(variant===q));
+   b.addEventListener('click',()=>{
+    for(const next of buttons)next.setAttribute('aria-pressed',String(next===b));
+    fillCard(content,variant);
+   });
+   choices.append(b);return b;
+  });
+  c.append(choices);
+ }
+ c.append(content);fillCard(content,q);return c;
+}
+function fillCard(c,q){
+ c.replaceChildren(el('h3','',q.q));
  if(q.i){
   const b=el('button','diagram'), i=el('img'); b.type='button';b.setAttribute('aria-label','Увеличить дорожную схему');
   i.src=q.i;i.alt='Схема к вопросу';i.loading='lazy';i.decoding='async';b.append(i);
@@ -77,7 +99,7 @@ function card(d){
   const a=el('a','','Сверить с источником');a.href=(q.t||[]).map(t=>topicUrls[t]).find(Boolean)||'https://github.com/etspring/pdd_russia/tree/fa37933b2ea686db47c64401773e53f6775b8df0/questions';a.target='_blank';a.rel='noopener noreferrer';why.append(a);
  }
  c.append(why);
- const opts=el('details'), sum=el('summary','','Все варианты ответа'), ol=el('ol');for(let i=0;i<q.a.length;i++)ol.append(el('li',i===q.c?'right':'',q.a[i]));opts.append(sum,ol);c.append(opts);return c;
+ const opts=el('details'), sum=el('summary','','Все варианты ответа'), ol=el('ol');for(let i=0;i<q.a.length;i++)ol.append(el('li',i===q.c?'right':'',q.a[i]));opts.append(sum,ol);c.append(opts);
 }
 function append(){
  const page=handheld.matches?8:12,f=document.createDocumentFragment();for(const d of matches.slice(shown,shown+page))f.append(card(d));
