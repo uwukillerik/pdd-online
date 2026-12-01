@@ -58,11 +58,32 @@ const variantText=s=>exact(s).toLowerCase().replace(/ё/g,'е')
  .replace(/["«»„“”]/gu,'')
  .replace(/[.!?:]+$/u,'').replace(/\s+/gu,' ').trim();
 const exerciseKey=q=>JSON.stringify([variantText(q.q),q.a.map(variantText),q.c]);
+// Manually reviewed same-ticket wording variants. Fingerprints guard the
+// exact question, choice order/key, illustration, topics and rules. If a
+// catalogue update changes either source, the exception stops applying.
+const reviewedPositions=[
+ ["1-20","6c81610e911bdf1b","7d3fe41d7246c5e5"],
+ ["9-7","be25ca2e515e3460","4f38bdcf38e4219e"],
+ ["10-6","f12fdc71e1d1224e","d4b80dfcfb6a0eab"],
+ ["10-19","7b95b8d6065f3b93","ac284546bbcee84b"],
+ ["20-18","929ac5a5c49d1b33","652e0d50a104bf0e"],
+ ["27-11","0350b5e526501429","260070d0028fad61"],
+ ["28-18","1613fb66b7b4f027","c87f89fc990eaf29"],
+ ["35-1","a8107a24c6ee8d8f","72e356473a98ee45"],
+];
+function reviewedFingerprint(q){
+ const fields=JSON.stringify([q.q,q.a,q.c,q.i||null,q.t||[],q.r||[]]);
+ let h=0xcbf29ce484222325n;
+ for(let i=0;i<fields.length;i++)h=BigInt.asUintN(64,(h^BigInt(fields.charCodeAt(i)))*0x100000001b3n);
+ return h.toString(16).padStart(16,'0');
+}
 function create(rows,answers={}){
  const groupByTicket=new Map(),catalogueGroups=new Map(), exactGroups=new Map();
  const atPosition=new Map(), noImageExercises=new Map(), detailByTicket=new Map();
+ const byTicket=new Map();
  for(const q of rows){
   const k=ticketKey(q), id=duplicateKey(q,answers), stem=exerciseKey(q);
+  byTicket.set(k,q);
   detailByTicket.set(k,JSON.stringify([exact(q.q),q.a.map(exact),q.c,
    canonicalDiagram(q.i),exactList(q.t),exactList(q.r),exact(answers[k])]));
   const position=q.b+'/'+q.n+'/'+stem+'/'+Boolean(q.i);
@@ -81,6 +102,10 @@ function create(rows,answers={}){
   }
  }
  for(const pair of atPosition.values())combine(pair);
+ for(const [location,abmFingerprint,cdFingerprint] of reviewedPositions){
+  const a=byTicket.get('ABM-'+location), b=byTicket.get('CD-'+location);
+  if(a&&b&&reviewedFingerprint(a)===abmFingerprint&&reviewedFingerprint(b)===cdFingerprint)combine([a,b]);
+ }
  // For a unique text-only exercise across categories, an alternate location
  // is accepted only with the same topics and matching rule context.
  for(const pair of noImageExercises.values()){
