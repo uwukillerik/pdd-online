@@ -21,7 +21,7 @@
     perfect:'Все 20 вопросов основного этапа решены верно.',
     'extra-passed':'На все дополнительные вопросы даны правильные ответы.',
     'three-errors':'Три ошибки или больше на основном этапе.',
-    'same-block':'Две ошибки в одном тематическом блоке.',
+    'same-block':'Две ошибки в одном тематическом блоке. Дополнительных вопросов не будет: начните новый экзамен.',
     'extra-error':'Допущена ошибка в дополнительном блоке.',
     'extra-timeout':'Время дополнительного этапа истекло. Остались вопросы без ответа.',
     stopped:'Попытка завершена досрочно.'
@@ -42,12 +42,15 @@
       el('p','','20 вопросов на время. Ответы и объяснения появятся только после завершения.'));
     const box=el('section','ex-box');
     const info=el('ul','ex-rules');
-    for(const text of [
-      '4 блока по 5 вопросов. 20 минут на основной этап.',
-      'За одну ошибку — ещё 5 вопросов и 5 минут; за две в разных блоках — ещё 10 вопросов и 10 минут.',
-      'Три ошибки, две в одном блоке или одна в дополнительных вопросах завершают попытку.',
-      'До окончания этапа можно пропускать вопросы. Когда время истечёт, пропуски считаются ошибками.'
-    ])info.append(el('li','',text));
+    for(const [lead,detail] of [
+      ['Основной этап:','20 минут на 4 блока по 5 вопросов.'],
+      ['Одна ошибка:','+5 вопросов и +5 минут по теме ошибочного блока.'],
+      ['Две ошибки в разных блоках:','+10 вопросов и +10 минут суммарно, по 5 вопросов на каждый блок.'],
+      ['Две ошибки в одном блоке:','попытка сразу заканчивается, нужно начать заново. Три ошибки на основном этапе или одна в дополнительных вопросах тоже завершают попытку.'],
+      ['Пропуск:','к вопросу можно вернуться, пока идёт время. По таймеру вопросы без ответа засчитываются как ошибки.']
+    ]){
+      const item=el('li');item.append(el('strong','',lead),document.createTextNode(' '+detail));info.append(item);
+    }
     box.append(el('h2','','Как проходит попытка'),info,el('p','ex-note','Формат основан на регламенте МВД; используется учебная база этого сайта, не официальная система экзамена.'));
     if(X)box.append(outLink(X.examSource.url,X.examSource.text));root.replaceChildren(hero,box);
     if(error){const e=el('p','ex-alarm',error);e.setAttribute('role','alert');root.append(e,button('Перезагрузить страницу','ex-quiet',()=>location.reload()));return;}
@@ -144,11 +147,11 @@
     hero.append(el('p','ex-label','Итог тренировочной попытки · '+pack),el('h1',s.passed?'ex-pass':'ex-alarm',s.passed?'Сдал':'Не сдал'),el('p','',reasons[s.reason]));
     const lines=el('ul','ex-stats');
     lines.append(el('li','',s.baseCount.correct+' из 20 верно на основном этапе'));
-    if(s.extra.length)lines.append(el('li','',s.extraCount.correct+' из '+s.extra.length+' верно в дополнительных вопросах'));
+    if(s.extra.length)lines.append(el('li','',s.extraCount.correct+' из '+s.extra.length+' верно в дополнительных вопросах · добавлено '+s.extra.length+' мин'));
     lines.append(el('li','',s.wrong.length+' неверно · '+s.omitted+' без ответа по таймеру'));
     lines.append(el('li','','Время: '+timeStr(s.elapsedMs)));
     const recap=el('section','ex-box');recap.append(el('h2','','Результат'),lines);
-    const actions=el('div','ex-actions');actions.append(button('Новый экзамен','ex-primary',()=>{attempt=null;pageIntro();headingFocus();}),link('practice.html','К тренировке','ex-quiet'));
+    const actions=el('div','ex-actions');actions.append(button(s.reason==='same-block'?'Начать заново':'Новый экзамен','ex-primary',()=>{attempt=null;pageIntro();headingFocus();}),link('practice.html','К тренировке','ex-quiet'));
     root.replaceChildren(hero,recap,actions);
     if(s.review.length){
       const rev=el('section','ex-review');rev.append(el('h2','','Разбор ошибок и пропусков'));

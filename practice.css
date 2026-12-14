@@ -95,3 +95,6 @@
 .practice-topic-numbers label{max-width:230px}
 .practice-topic-number-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin-top:9px}
 @media(min-width:650px){.practice-topic-number-grid{grid-template-columns:repeat(10,minmax(0,1fr))}}
+
+/* Ordered topic marathon controls */
+.study-marathon-controls{grid-template-columns:minmax(0,230px);margin-bottom:12px}.study-marathon-actions{display:flex;flex-wrap:wrap;gap:8px}.study-marathon-resume{font-weight:750;color:var(--ink)}.practice-panel .study-marathon-review-title{margin-top:16px}.study-marathon-source{display:inline-flex;align-items:center;color:var(--accent);min-height:44px;font-weight:700}

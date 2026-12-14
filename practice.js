@@ -9,9 +9,76 @@ const requestedLabels=new Set(params.getAll('topic'));
 const ticketMode=document.body.dataset.practiceMode==='tickets';
 let picker,run,rules={},answers={};
 let pack=['ABM','CD'].includes(params.get('category'))?params.get('category'):ticketMode?'ABM':'';
-let count=10, runType='ordered', rangeValue='', position=['first','second'].includes(params.get('position'))?params.get('position'):'', activeTicket, runStart=1;
+let position=['first','second'].includes(params.get('position'))?params.get('position'):'', activeTicket, runStart=1;
 let soloTopic='', topicItem=0, questionPage=1;
 let ticketGroup=1;
+let tracked=null;
+const storagePrefix='pdd-marathon-v1:';
+const scopedTrack=(labels)=>JSON.stringify([pack,[...labels].sort(),position]);
+const loadLocal=key=>{try{return localStorage.getItem(storagePrefix+key);}catch{return null;}};
+const saveLocal=(key,value)=>{try{localStorage.setItem(storagePrefix+key,value);return true;}catch{return false;}};
+const changeHistory=key=>{try{history.replaceState({...history.state,pddMarathon:key},'');}catch{}};
+const signature=(questions)=>{
+ // Include answer order and correctness so an updated bank cannot attach old answers to new options.
+ let h=2166136261;
+ for(const q of questions){
+  const row=JSON.stringify([PddPractice.key(q),q.q,q.a,q.c,q.i||'']);
+  for(let i=0;i<row.length;i++)h=Math.imul(h^row.charCodeAt(i),16777619);
+ }
+ return h>>>0;
+};
+function recover(key,questions){
+ const raw=loadLocal(key);
+ if(!raw||raw.length>10000)return null;
+ try{
+  const saved=JSON.parse(raw);
+  if(!saved||!Number.isInteger(saved.index)||saved.index<0||saved.index>questions.length||
+     !Array.isArray(saved.chosen)||saved.chosen.length>questions.length||
+     saved.chosen.length<saved.index||saved.chosen.length>saved.index+1||
+     saved.total!==questions.length||saved.signature!==signature(questions))return null;
+  const resumed=PddPractice.session(questions);
+  for(const [index,answer] of saved.chosen.entries()){
+   if(!resumed.choose(answer))return null;
+   if(index<saved.index)resumed.next();
+  }
+  return {run:resumed,record:{key,raw,index:saved.index,chosen:saved.chosen,
+   total:saved.total,signature:saved.signature,available:true}};
+ }catch{return null;}
+}
+function persistTrack(){
+ if(!tracked||!tracked.available)return;
+ // Do not overwrite another tab's newer attempt for the same topic scope.
+ if(loadLocal(tracked.key)!==tracked.raw){tracked.available=false;return;}
+ const {key,index,chosen,total,signature}=tracked;
+ const raw=JSON.stringify({index,chosen,total,signature});
+ tracked.available=saveLocal(key,raw);
+ if(tracked.available)tracked.raw=raw;
+}
+function startTrack(key,questions,resumed,move=true){
+ if(resumed){run=resumed.run;tracked=resumed.record;}
+ else{
+  run=PddPractice.session(questions);
+  tracked={key,raw:loadLocal(key),index:0,chosen:[],total:questions.length,
+   signature:signature(questions),available:true};
+  persistTrack();
+ }
+ if(tracked.available){
+  saveLocal('last',key);
+  changeHistory(key);
+ }
+ topicItem=0;runStart=1;
+ renderQuestion(move);
+}
+function restoreScope(key){
+ if(typeof key!=='string'||key.length>3000)return false;
+ try{
+  const [category,labels,slot]=JSON.parse(key);
+  if(!['','ABM','CD'].includes(category)||!['','first','second'].includes(slot)||!Array.isArray(labels))return false;
+  const known=new Set(picker.topics(category).map(t=>t.label));
+  if(labels.length>known.size||new Set(labels).size!==labels.length||!labels.every(label=>known.has(label)))return false;
+  pack=category;position=slot;selected.clear();labels.forEach(label=>selected.add(label));return true;
+ }catch{return false;}
+}
 
 const selected=new Set();
 function focus(heading,move=true){
@@ -36,6 +103,7 @@ function option(text,value){
  const n=e('option','',text);n.value=value;return n;
 }
 function mainPicker(move=false){
+ tracked=null;changeHistory(null);
  return ticketMode?tickets(move):setups(move);
 }
 function topicUrl(label){
@@ -50,6 +118,7 @@ function openTopicQuestion(number,move=true){
  if(!set[number-1])return;
  topicItem=number;
  questionPage=Math.floor((number-1)/10)*10+1;
+ tracked=null;changeHistory(null);
  run=PddPractice.session([set[number-1]]);
  runStart=number;
  renderQuestion(move);
@@ -57,35 +126,25 @@ function openTopicQuestion(number,move=true){
 function setups(move=false){
  topicItem=0;
  const manifest=window.PddStudyTopics;
- const soloMeta=manifest?.byLabel(soloTopic);
- const title=e('h2','',soloTopic?(soloMeta?.number?soloMeta.number+' · ':'')+soloTopic:'Выбери темы');
+ const displayNumber=label=>{const index=manifest?.topics?.findIndex(t=>t.label===label)??-1;return index<0?'':String(index+1).padStart(2,'0');};
+ const soloNumber=displayNumber(soloTopic);
+ const title=e('h2','',soloTopic?(soloNumber?soloNumber+' · ':'')+soloTopic:'Выбери темы');
  const form=e('form');
- const controls=e('div','practice-controls');
- const category=e('select','pr-input'), order=e('select','pr-input');
- category.name='category';order.name='order';
+ const controls=e('div','practice-controls study-marathon-controls');
+ const category=e('select','pr-input');
+ category.name='category';
  category.append(option('Все категории',''),option('ABM','ABM'),option('CD','CD'));
  category.value=pack;
- order.append(option('По порядку','ordered'),option('Случайно','random'));order.value=runType;
- controls.append(labelText('Категория билетов',category),labelText('Порядок вопросов',order));
- const extra=e('details','practice-position');
- const positionName=e('summary','','Номера в билетах');
- const positionField=e('select','pr-input');positionField.name='position';
- positionField.append(option('Любые номера',''),option('Только № 1–10','first'),option('Только № 11–20','second'));
- positionField.value=position;
- extra.append(positionName,labelText('Отбор по исходным номерам',positionField),e('p','practice-summary','Например, № 11–20 из каждого билета. Это не диапазон в подборке.'));
- form.append(controls,extra);
+ controls.append(labelText('Категория билетов',category));
+ form.append(controls);
  const countLine=e('p','practice-summary');countLine.id='practiceCount';countLine.setAttribute('role','status');
- const howMany=e('input','pr-input');
- howMany.name='count';howMany.type='number';howMany.inputMode='numeric';howMany.min='1';howMany.step='1';howMany.required=true;howMany.value=String(count);
- const howManyLabel=labelText('Вопросов',howMany);howManyLabel.className='practice-run-setting';
- const range=e('select','pr-input');range.name='range';range.required=true;
- const rangeLabel=labelText('Диапазон в подборке',range);rangeLabel.className='practice-run-setting';
- howMany.setAttribute('aria-describedby',countLine.id);range.setAttribute('aria-describedby',countLine.id);
  const error=e('p','practice-error');error.setAttribute('role','alert');error.hidden=true;
- const start=button('Начать тренировку','primary practice-start');start.type='submit';
- const settings=e('div','practice-run-controls');
- settings.append(rangeLabel,howManyLabel,start);
- const actionBar=e('div','practice-topic-actions');actionBar.append(countLine,error,settings);
+ const start=button('Начать','primary practice-start');start.type='submit';start.setAttribute('aria-describedby',countLine.id);
+ const resume=button('Продолжить','primary practice-start'),restart=button('Начать заново');
+ const saved=e('p','practice-summary study-marathon-resume');
+ const settings=e('div','study-marathon-actions');
+ settings.append(start,resume,restart);
+ const actionBar=e('div','practice-topic-actions');actionBar.append(countLine,saved,error,settings);
  const scopeTitle=e('a','practice-topic-back','← Все темы');scopeTitle.href=topicUrl('');
  const topicList=e('ul','practice-topics practice-topics--flat');topicList.setAttribute('aria-label','Список тем');
  const filter=e('input','pr-input');
@@ -136,36 +195,31 @@ function setups(move=false){
   numberList.append(subtitle,e('p','practice-summary','Открой любой вопрос и разберись с ответом.'),labelText('Показать номера',pages),grid);
   numbers();
  }
- function refreshCount(resetRange=false){
-  const max=picker.candidates(pack,scope(),position).length;
-  positionName.textContent='Номера в билетах · '+(position==='first'?'1–10':position==='second'?'11–20':'все');
-  howMany.max=String(max);
-  if(max&&Number(howMany.value)>max)howMany.value=String(max);
-  countLine.textContent=(soloTopic?'':selected.size?'Тем выбрано: '+selected.size+' · ':'Все темы · ')+'Доступно вопросов: '+max;
+ function currentTrack(){const labels=scope();return {key:scopedTrack(labels),questions:picker.candidates(pack,labels,position)};}
+ function refreshCount(){
+  const {key,questions}=currentTrack(),max=questions.length;
+  countLine.textContent=(soloTopic?'':selected.size&&!allSelected()?'Тем выбрано: '+selected.size+' · ':'Все темы · ')+
+   'Вопросов: '+max+(position?' · Только № '+(position==='first'?'1–10':'11–20')+' в билетах':'');
   reset.disabled=!selected.size;
   selectAll.setAttribute('aria-pressed',String(allSelected()));
   start.disabled=!max;
   error.hidden=true;
-  const segments=PddPractice.ranges(max).map(({from,to})=>option(from+'–'+to,from+':'+to));
-  if(max)segments.splice(1,0,option('Все · '+max,'all'));
-  range.replaceChildren(...segments);
-  const old=resetRange?'':rangeValue;
-  range.value=segments.some(s=>s.value===old)?old:segments[0]?.value||'';
-  rangeValue=range.value;
-  const random=runType==='random';
-  rangeLabel.hidden=random;range.disabled=random||!max;
-  howManyLabel.hidden=!random;howMany.disabled=!random||!max;
+  const previous=max?recover(key,questions):null,completed=previous?.run.view().done;
+  start.hidden=Boolean(previous);
+  resume.hidden=restart.hidden=saved.hidden=!previous;
+  resume.textContent=completed?'Открыть результат':'Продолжить';
+  saved.textContent=previous?(completed?'Марафон завершён':'Отвечено: '+previous.record.chosen.length+' из '+max):'';
   scopeTitle.href=topicUrl('');
   if(soloTopic)showQuestionNumbers(max);
  }
  function filterTopics(){
   const query=PddSearch.clean(filter.value);
   for(const [name,{row,meta}] of rows){
-   row.hidden=Boolean(group.value&&meta?.groupId!==group.value)||Boolean(query&&!PddSearch.clean((meta?.number||'')+' '+name).includes(query));
+   row.hidden=Boolean(group.value&&meta?.groupId!==group.value)||Boolean(query&&!PddSearch.clean(displayNumber(name)+' '+name).includes(query));
   }
   empty.hidden=[...rows.values()].some(({row})=>!row.hidden);
  }
- function reloadTopics(resetRange=false){
+ function reloadTopics(){
   rows.clear();topicList.replaceChildren();
   const totals=new Map(picker.topics(pack,position).map(({label,count:total})=>[label,total]));
   allLabels=[...(manifest?.topics||[]).map(t=>t.label),...[...totals.keys()].filter(name=>!manifest?.byLabel(name))];
@@ -177,51 +231,42 @@ function setups(move=false){
    const check=e('label','practice-topic-toggle');check.append(toggle);
    const topic=e('a','practice-topic-link');topic.href=topicUrl(label);
    const text=e('span','practice-topic-label');
-   if(meta?.number)text.append(e('small','practice-topic-subnumber',meta.number));
+   const number=displayNumber(label);
+   if(number)text.append(e('small','practice-topic-subnumber',number));
    text.append(e('span','',label));
    const size=e('small','practice-topic-count',String(total));size.setAttribute('aria-label','Вопросов: '+total);
    topic.append(text,size);
    toggle.addEventListener('change',()=>{
     if(toggle.checked)selected.add(label);else selected.delete(label);
     toggle.disabled=!total&&!toggle.checked;
-    refreshCount(true);
+    refreshCount();
    });
    row.append(check,topic);topicList.append(row);rows.set(label,{row,meta,toggle});
   }
-  refreshCount(resetRange);filterTopics();
+  refreshCount();filterTopics();
  }
- category.addEventListener('change',()=>{pack=category.value;questionPage=1;reloadTopics(rangeValue!=='all');});
- order.addEventListener('change',()=>{runType=order.value;refreshCount();});
- positionField.addEventListener('change',()=>{position=positionField.value;questionPage=1;reloadTopics(rangeValue!=='all');});
- range.addEventListener('change',()=>{rangeValue=range.value;});
+ category.addEventListener('change',()=>{pack=category.value;questionPage=1;reloadTopics();});
  filter.addEventListener('input',filterTopics);
  group.addEventListener('change',filterTopics);
  selectAll.addEventListener('click',()=>{
   allLabels.forEach(label=>selected.add(label));
   for(const {toggle} of rows.values()){toggle.checked=true;toggle.disabled=false;}
-  runType='ordered';order.value=runType;rangeValue='all';
   refreshCount();
  });
- reset.addEventListener('click',()=>{selected.clear();reloadTopics(true);});
- howMany.addEventListener('input',()=>{error.hidden=true;});
- form.addEventListener('submit',event=>{
-  event.preventDefault();
-  try {
-   const chosen=scope();topicItem=0;runStart=1;
-   if(runType==='random'){
-    count=Number(howMany.value);
-    run=PddPractice.session(picker.draw(pack,chosen,count,undefined,position));
-   }else if(rangeValue==='all'){
-    run=PddPractice.session(picker.candidates(pack,chosen,position));
-   }else{
-    const [from,to]=rangeValue.split(':').map(Number);
-    run=PddPractice.session(picker.range(pack,chosen,from,to,position));runStart=from;
-   }
-   renderQuestion(true);
-  } catch(err){
+ reset.addEventListener('click',()=>{selected.clear();reloadTopics();});
+ function begin(restartRun=false){
+  try{
+   const {key,questions}=currentTrack();
+   const previous=recover(key,questions);
+   if(restartRun&&previous&&!window.confirm('Начать заново? Ответы в этой подборке будут удалены.'))return;
+   startTrack(key,questions,restartRun?null:previous);
+  }catch(err){
    error.textContent=err.message;error.hidden=false;
   }
- });
+ }
+ resume.addEventListener('click',()=>begin());
+ restart.addEventListener('click',()=>begin(true));
+ form.addEventListener('submit',event=>{event.preventDefault();begin();});
  reloadTopics();if(move)focus(title);
 }
 function tickets(move=false){
@@ -290,14 +335,14 @@ function diagram(q){
  return b;
 }
 function renderQuestion(move=false){
- const {question:q,index,total}=run.view();
+ const {question:q,index,total,answer}=run.view();
  if(!q){renderResult();return;}
  const top=e('div','practice-topbar');
  const soloTotal=topicItem?picker.candidates(pack,[soloTopic],position).length:0;
  top.append(e('strong','',topicItem?'Вопрос №'+topicItem+' из '+soloTotal:runStart===1?'Вопрос '+(index+1)+' из '+total:'Вопрос №'+(runStart+index)+' · '+(index+1)+' из '+total));
- const back=button(topicItem?'К вопросам темы':ticketMode?'К билетам':'Настроить заново');
+ const back=button(topicItem?'К вопросам темы':ticketMode?'К билетам':tracked?'К выбору тем':'Настроить заново');
  back.addEventListener('click',()=>{
-  if(topicItem||(index===0&&!run.view().answer)||window.confirm('Выйти из решения? Текущий результат не сохранится.'))mainPicker(true);
+  if(topicItem||tracked?.available||(index===0&&!run.view().answer)||window.confirm('Выйти из решения? Текущий результат не сохранится.'))mainPicker(true);
  });
  top.append(back);
  const bar=e('progress','practice-progress');bar.max=total;bar.value=index;bar.setAttribute('aria-label','Отвечено вопросов');
@@ -305,6 +350,9 @@ function renderQuestion(move=false){
  const options=e('div','practice-options');options.setAttribute('role','group');options.setAttribute('aria-label','Варианты ответа');
  const feedback=e('div');feedback.hidden=true;
  mount.replaceChildren(top);
+ const storageWarning=e('p','practice-error','Не удалось сохранить прогресс в этом браузере. Продолжить можно, но не закрывай страницу.');
+ storageWarning.setAttribute('role','status');storageWarning.hidden=!tracked||tracked.available;
+ mount.append(storageWarning);
  if(topicItem){
   const nav=e('div','practice-topic-question-nav');
   const prev=button('← Предыдущий'),next=button('Следующий →');
@@ -320,54 +368,73 @@ function renderQuestion(move=false){
   const b=button('','');b.append(e('span','practice-choice-num',String(i+1)),e('span','',text));
   b.addEventListener('click',()=>{
    const result=run.choose(i);if(!result)return;
-   for(const [j,choice] of buttons.entries()){
-    choice.disabled=true;
-    if(j===q.c){
-     choice.classList.add('is-right');
-     choice.lastElementChild.append(e('span','practice-choice-mark',j===i?'Твой ответ · верно':'Правильный ответ'));
-    }else if(j===i){
-     choice.classList.add('is-wrong');
-     choice.lastElementChild.append(e('span','practice-choice-mark','Твой ответ · неверно'));
-    }
-   }
-   bar.value=index+1;
-   const box=e('div','practice-feedback'+(result.correct?'':' is-wrong'));
-   const state=e('h3','',result.correct?'Верно':'Неверно');
-   box.append(state,e('p','',result.correct?'':'Правильный ответ: '+q.a[q.c]));
-   const next=button(topicItem?(topicItem===soloTotal?'К вопросам темы':'Следующий вопрос'):index+1===total?'Посмотреть результат':'Следующий вопрос','primary practice-next');
-   next.addEventListener('click',()=>{
-    if(topicItem){if(topicItem<soloTotal)openTopicQuestion(topicItem+1);else mainPicker(true);}
-    else if(run.next())renderQuestion(true);
-   });
-   feedback.replaceChildren(box,ruleText(q),next);feedback.hidden=false;
-   state.tabIndex=-1;state.focus({preventScroll:true});
-   feedback.scrollIntoView({block:matchMedia('(max-width:680px)').matches?'start':'nearest'});
+   if(tracked){tracked.chosen.push(i);persistTrack();storageWarning.hidden=tracked.available;}
+   reveal(result,true);
   });
   options.append(b);return b;
  });
+ function reveal(result,moveToFeedback){
+  const i=result.option;
+  for(const [j,choice] of buttons.entries()){
+   choice.disabled=true;
+   if(j===q.c){
+    choice.classList.add('is-right');
+    choice.lastElementChild.append(e('span','practice-choice-mark',j===i?'Твой ответ · верно':'Правильный ответ'));
+   }else if(j===i){
+    choice.classList.add('is-wrong');
+    choice.lastElementChild.append(e('span','practice-choice-mark','Твой ответ · неверно'));
+   }
+  }
+  bar.value=index+1;
+  const box=e('div','practice-feedback'+(result.correct?'':' is-wrong'));
+  const state=e('h3','',result.correct?'Верно':'Неверно');
+  box.append(state);
+  if(!result.correct)box.append(e('p','','Правильный ответ: '+q.a[q.c]));
+  const next=button(topicItem?(topicItem===soloTotal?'К вопросам темы':'Следующий вопрос'):index+1===total?'Посмотреть результат':'Следующий вопрос','primary practice-next');
+  next.addEventListener('click',()=>{
+   if(topicItem){if(topicItem<soloTotal)openTopicQuestion(topicItem+1);else mainPicker(true);}
+   else if(run.next()){
+    if(tracked){tracked.index++;persistTrack();}
+    renderQuestion(true);
+   }
+  });
+  feedback.replaceChildren(box,ruleText(q),next);feedback.hidden=false;
+  if(moveToFeedback){
+   state.tabIndex=-1;state.focus({preventScroll:true});
+   feedback.scrollIntoView({block:matchMedia('(max-width:680px)').matches?'start':'nearest'});
+  }
+ }
+ if(answer)reveal(answer,false);
  if(move)focus(title);
 }
 function renderResult(){
  const {correct,total}=run.view();
  const misses=run.mistakes();
- const title=e('h2','','Тренировка завершена');
+ const title=e('h2','',tracked?'Марафон завершён':'Тренировка завершена');
  const score=e('p','practice-score',correct+' / '+total);
  const outcomes=e('p','practice-summary',misses.length?'Правильных ответов: '+correct+' · ошибок: '+misses.length:'Все ответы верные');
  const controls=e('div','practice-bottom');
- const again=button(ticketMode?'Выбрать билет':'Новая тренировка','primary');again.addEventListener('click',()=>mainPicker(true));controls.append(again);
+ const again=button(ticketMode?'Выбрать билет':tracked?'К выбору тем':'Новая тренировка','primary');again.addEventListener('click',()=>mainPicker(true));controls.append(again);
  if(ticketMode&&activeTicket){
   const same=button('Решить билет заново');same.addEventListener('click',()=>{run=PddPractice.session(picker.ticket(pack,activeTicket));runStart=1;renderQuestion(true);});controls.append(same);
  }
  if(misses.length){
-  const repeat=button('Повторить ошибки');repeat.addEventListener('click',()=>{run=PddPractice.session(misses.map(r=>r.q));runStart=1;renderQuestion(true);});controls.append(repeat);
+  const repeat=button('Повторить ошибки');repeat.addEventListener('click',()=>{tracked=null;changeHistory(null);run=PddPractice.session(misses.map(r=>r.q));runStart=1;renderQuestion(true);});controls.append(repeat);
  }
  mount.replaceChildren(title,score,outcomes,controls);
  if(misses.length){
   const list=e('ol','practice-review');
+  if(tracked)mount.append(e('h3','study-marathon-review-title','Разбор ошибок'));
   for(const {q,option} of misses){
    const item=e('li'), detail=e('details');detail.append(e('summary','',q.q),e('p','practice-meta',q.k+' · билет '+q.b+' · вопрос '+q.n));
-   const pic=diagram(q);if(pic)detail.append(pic);
-   detail.append(e('p','','Твой ответ: '+q.a[option]),e('p','','Правильный ответ: '+q.a[q.c]),ruleText(q));item.append(detail);list.append(item);
+   const pic=diagram(q);if(pic){pic.querySelector('img').loading='lazy';detail.append(pic);}
+   detail.append(e('p','','Твой ответ: '+q.a[option]),e('p','','Правильный ответ: '+q.a[q.c]),ruleText(q));
+   const source=new URLSearchParams({category:q.k,ticket:String(q.b),question:String(q.n)});
+   if(!ticketMode&&soloTopic)source.set('topic',soloTopic);
+   if(position)source.set('position',position);
+   const origin=e('a','study-marathon-source','Билет '+q.b+' · вопрос '+q.n+' ↗');
+   origin.href='practice.html?'+source;origin.target='_blank';origin.rel='noopener';
+   detail.append(origin);item.append(detail);list.append(item);
   }
   mount.append(list);
  }
@@ -384,6 +451,35 @@ Promise.all([
   if(requestedLabels.has(label)||requestedLabels.has(theoryId))selected.add(label);
  }
  if(!ticketMode&&requestedLabels.size===1&&selected.size===1)soloTopic=[...selected][0];
+ if(!ticketMode){
+  const ticket=Number(params.get('ticket')),question=Number(params.get('question'));
+  if(pack&&ticket>=1&&ticket<=40&&question>=1&&question<=20&&Number.isInteger(ticket)&&Number.isInteger(question)){
+   const exact=picker.ticket(pack,ticket)[question-1];
+   const list=picker.candidates(pack,soloTopic?[soloTopic]:[],position);
+   const at=list.findIndex(q=>PddPractice.key(q)===PddPractice.key(exact));
+   if(at>=0){
+    // Source links are independent of saved training sessions and never change their answers.
+    if(!soloTopic)soloTopic=exact.t?.find(label=>picker.candidates(pack,[label],position)
+       .some(q=>PddPractice.key(q)===PddPractice.key(exact)))||'';
+    const inScope=picker.candidates(pack,soloTopic?[soloTopic]:[],position).findIndex(q=>PddPractice.key(q)===PddPractice.key(exact));
+    if(inScope>=0){openTopicQuestion(inScope+1,false);return;}
+   }
+  }
+  const active=history.state?.pddMarathon;
+  if(active){
+   const initial={pack,position,labels:[...selected]};
+   if(restoreScope(active)){
+    const [category,labels,slot]=JSON.parse(active);
+    if((!params.has('category')||initial.pack===category)&&(!soloTopic||labels.length===1&&labels[0]===soloTopic)&&
+       (!params.has('position')||initial.position===slot)){
+     const questions=picker.candidates(pack,labels,position),previous=recover(active,questions);
+     if(previous){startTrack(active,questions,previous,false);return;}
+    }
+   }
+   pack=initial.pack;position=initial.position;selected.clear();initial.labels.forEach(label=>selected.add(label));
+  }
+  if(!params.size)restoreScope(loadLocal('last'));
+ }
  mainPicker();
 }).catch(()=>{
  const msg=e('p','','Не удалось загрузить билеты. Проверь подключение и повтори.');

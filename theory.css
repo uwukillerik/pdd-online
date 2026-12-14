@@ -30,13 +30,12 @@ a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{o
 .th-filter input{grid-row:2;grid-column:1/-1;width:100%;font:inherit;padding:.6rem .75rem;min-height:44px;border:1px solid var(--line);border-radius:11px;background:var(--panel);color:var(--text)}
 .th-filter label{font-weight:670}
 .th-count,.th-note,.th-footer{color:var(--muted);font-size:.875rem}
-.th-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:.65rem}
 .th-card,.th-box{background:var(--panel);border:1px solid var(--line);border-radius:15px;min-width:0;padding:1rem}
-.th-card{display:flex;flex-direction:column;gap:.35rem;text-decoration:none}
+.th-card{text-decoration:none}
 .th-card:hover{border-color:var(--primary)}
 .th-card strong{font-size:1.02rem;line-height:1.3}
 .th-card span{color:var(--muted);font-size:.91rem}
-.th-card .th-open{font-weight:700;color:var(--primary);margin-top:auto;padding-top:.45rem}
+.th-card .th-open{font-weight:700;color:var(--primary)}
 .th-box{margin-bottom:.75rem;max-width:730px}
 .th-box h2{font-size:1.12rem;margin:0 0 .65rem}
 .th-box p,.th-step h3{margin:0}
@@ -58,4 +57,25 @@ a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{o
 @media(min-width:660px){.th-nav nav{flex:0 1 auto;order:0}.th-main{padding-top:2.6rem}.th-box{padding:1.15rem 1.3rem}}
 @media(prefers-reduced-motion:no-preference){.th-card{transition:border-color .18s ease,background-color .18s ease}}
 
-.th-catalogue{display:grid;gap:24px}.th-topic-group h2{margin:0 0 10px;font-size:clamp(1rem,3.8vw,1.3rem);line-height:1.28}.th-card-title{display:flex;align-items:flex-start;gap:8px}.th-topic-num{flex:none;padding:2px 6px;border:1px solid currentColor;border-radius:6px;line-height:1.3;font-variant-numeric:tabular-nums;font-size:.81rem;font-weight:750}.th-card-title strong{overflow-wrap:anywhere}
+
+/* Continuous topic numbering is independent from exam ticket identifiers. */
+.th-catalogue{list-style:none;padding:0;margin:0 0 1.2rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:.5rem .85rem}
+.th-catalogue li{min-width:0}
+.th-catalogue .th-card{display:grid;grid-template-columns:2.4rem minmax(0,1fr) 1.1rem;align-items:center;gap:.7rem;min-height:100%;padding:.69rem .76rem}
+.th-card .th-topic-num{display:grid;place-items:center;align-self:start;min-height:2.1rem;border:0;border-radius:.68rem;background:var(--tint);color:var(--primary);font-size:.92rem;font-weight:800}
+.th-card-text{display:grid;gap:.16rem;line-height:1.32}
+.th-card .th-card-text strong{color:var(--text);overflow-wrap:anywhere}
+.th-card .th-card-summary{font-size:.82rem}
+.th-card .th-open{margin:0;padding:0;font-size:1.15rem;line-height:1;text-align:right}
+.th-example{margin:.75rem 0 0}
+.th-example img{display:block;width:100%;height:auto;max-height:19rem;object-fit:contain;object-position:center;background:var(--tint);border-radius:.7rem}
+.th-example figcaption{font-size:.84rem;margin:.5rem 0;color:var(--muted)}
+.th-box .th-example-question{font-weight:690;margin-top:.7rem}
+.th-example-answer{margin-top:.65rem;overflow-wrap:anywhere;border-top:1px solid var(--line);padding-top:.12rem}
+.th-example-answer summary{color:var(--primary);font-weight:720;min-height:44px;align-content:center;cursor:pointer}
+.th-example-answer[open]{padding-bottom:.35rem}
+.th-example-answer .th-example-correct{font-weight:750;margin:0 0 .35rem}
+.th-practice{border-color:var(--primary)}
+.th-practice .th-note{margin:-.2rem 0 .7rem}
+.th-practice .th-actions{gap:.65rem}
+@media(max-width:375px){.th-practice .th-primary{width:100%}}
