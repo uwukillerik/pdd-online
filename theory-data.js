@@ -9,6 +9,8 @@
     pdd:{title:'ПДД РФ · постановление № 1090',url:'https://pravo.gov.ru/proxy/ips/?docbody=&nd=102026836'},
     mos:{title:'Текст ПДД на mos.ru · ред. 16.07.2025',url:'https://www.mos.ru/upload/content/files/c5b2402bbee83c361271706a02447d37/1090-PPRFot23101993_Opravilahdoroj_dvij%28sizmna16072025deistvs26072025po28022029%29.pdf'},
     amendment1088:{title:'Изменение с 08.09.2026 · № 1088',url:'https://publication.pravo.gov.ru/document/0001202608310048'},
+    aidOrder:{title:'Приказ Минздрава № 220н · оригинал на сайте МЧС',url:'https://55.mchs.gov.ru/uploads/resource/2024-11-19/prikaz-ministerstva-zdravoohraneniya-rossiyskoy-federacii-ot-3-maya-2024-g-220n-ob-utverzhdenii-poryadka-okazaniya-pervoy-pomoshchi_1732010070160622133.pdf#page=3'},
+    aidAlgorithm:{title:'МЧС · универсальный алгоритм первой помощи',url:'https://mchs.gov.ru/deyatelnost/bezopasnost-grazhdan/universalnyy-algoritm-okazaniya-pervoy-pomoshchi_5'},
     firstAid:{title:'МЧС · порядок первой помощи № 220н',url:'https://mchs.gov.ru/deyatelnost/bezopasnost-grazhdan/organizacionno-pravovye-aspekty-okazaniya-pervoy-pomoshchi_7'},
     safety:{title:'МЧС · безопасное вождение зимой',url:'https://10.mchs.gov.ru/deyatelnost/press-centr/novosti/4359524'},
     admin:{title:'КоАП РФ · глава 12',url:'https://pravo.gov.ru/proxy/ips/?docbody=&nd=102074277'},

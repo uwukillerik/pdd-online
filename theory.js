@@ -1,6 +1,6 @@
 'use strict';
 (function(){
-  const data=window.PDD_THEORY, labels=window.PddStudyTopics, main=document.getElementById('theory'), theme=document.getElementById('theme');
+  const data=window.PDD_THEORY, expanded=window.PDD_LESSONS, labels=window.PddStudyTopics, main=document.getElementById('theory'), theme=document.getElementById('theme');
   const el=(tag,cls,text)=>{const n=document.createElement(tag); if(cls)n.className=cls; if(text!=null)n.textContent=text; return n;};
   const link=(href,text,cls)=>{const a=el('a',cls,text); a.href=href;return a;};
   const syncTheme=()=>theme.setAttribute('aria-pressed',String(document.documentElement.dataset.theme==='dark'));
@@ -27,7 +27,7 @@
   const indexHref='theory.html'+(selectedPack?'?category='+selectedPack:'');
   const norm=s=>s.toLocaleLowerCase('ru').replaceAll('ё','е');
   function catalogue(){
-    const hero=el('div','th-hero');hero.append(el('p','th-eyebrow','ПДД РФ · 26 уроков'),el('h1','','Теория по темам'),el('p','','Выберите тему: короткое объяснение, дорожная ситуация из билета, где есть подходящая схема, и переход к задачам.'));
+    const hero=el('div','th-hero');hero.append(el('p','th-eyebrow','ПДД РФ · 26 уроков'),el('h1','','Теория по темам'),el('p','','Выберите тему: правила с примерами и разбором частых ошибок. В конце можно проверить себя и перейти к задачам.'));
     if(arg)hero.append(el('p','th-note','Такой темы нет. Выберите тему из списка.'));
     const filters=el('div','th-filter');const label=el('label','','Найти тему');label.htmlFor='find-topic';
     const input=el('input');input.type='search';input.id='find-topic';input.placeholder='Например, 05 или дорожные знаки';
@@ -73,12 +73,56 @@
     return section;
   }
 
+  function sourceLink(ref){
+    const [key,title,page]=ref;
+    const source=data.sources[key];
+    if(!source || !/^https:\/\//.test(source.url))return null;
+    const a=link(page ? source.url.split('#')[0]+'#page='+page : source.url,title,'th-chapter-ref');
+    a.target='_blank';a.rel='noopener noreferrer';
+    return a;
+  }
+
+  function lessonChapters(entry){
+    const contents=el('nav','th-box th-contents');
+    contents.setAttribute('aria-label','В этом уроке');
+    contents.append(el('h2','','В этом уроке'));
+    const toc=el('ol');
+    const chapterBox=el('section','th-box th-chapters');
+    chapterBox.append(el('h2','','Разбор темы'));
+    for(const [i,chapter] of entry.chapters.entries()){
+      const id='razdel-'+(i+1), li=el('li');
+      li.append(link('#'+id,chapter.title));toc.append(li);
+      const section=el('section','th-chapter');section.id=id;
+      section.append(el('h3','',chapter.title),el('p','',chapter.body));
+      const refs=el('div','th-chapter-refs');
+      for(const item of chapter.refs){const a=sourceLink(item);if(a)refs.append(a);}
+      if(refs.childElementCount)section.append(refs);
+      chapterBox.append(section);
+    }
+    const last=el('li');last.append(link('#samoproverka','Проверить себя'));toc.append(last);
+    contents.append(toc);
+    return [contents,chapterBox];
+  }
+
+  function quickCheck(entry){
+    const card=el('section','th-box th-quickcheck');card.id='samoproverka';
+    const details=el('details','th-example-answer');
+    details.append(el('summary','','Показать разбор'),el('p','',entry.check.answer));
+    card.append(el('h2','','Проверьте себя'),el('p','',entry.check.question),details);
+    return card;
+  }
+
   function lesson(t){
     document.title=t.title+' · Теория ПДД';
     const hero=el('div','th-hero');hero.append(link(indexHref,'← Все темы','th-back'),el('p','th-eyebrow','Тема '+numberOf(t)),el('h1','',t.title),el('p','',t.summary));
-    const steps=el('ol','th-steps');
-    for(const s of t.steps){
-      let step=el('li','th-step');step.append(el('h3','',s.title),el('p','',s.text),el('small','',s.refs));steps.append(step);
+    const entry=expanded?.[t.id];
+    const chapters=entry?lessonChapters(entry):[];
+    if(!entry) {
+      const steps=el('ol','th-steps');
+      for(const s of t.steps){
+        const step=el('li','th-step');step.append(el('h3','',s.title),el('p','',s.text),el('small','',s.refs));steps.append(step);
+      }
+      chapters.push(group('Что запомнить',steps));
     }
     const trap=group('Частая ошибка',el('p','',t.pitfall));trap.classList.add('th-pitfall');
     const options=el('div','th-actions');
@@ -95,10 +139,14 @@
     if(t.id==='liability'||t.id==='first-aid')checked.textContent='Источники проверены '+data.checkedOn.split('-').reverse().join('.')+'.';
     legal.append(checked);
     const ul=el('ul');
-    for(const id of t.sourceIds){const s=data.sources[id];const a=link(s.url,s.title);a.target='_blank';a.rel='noopener noreferrer';const li=el('li');li.append(a);ul.append(li);}
+    const sourceIds=new Set([...t.sourceIds,...(entry?.chapters.flatMap(c=>c.refs.map(ref=>ref[0]))||[])]);
+    for(const id of sourceIds){const s=data.sources[id];if(!s)continue;const a=sourceLink([id,s.title]);if(!a)continue;const li=el('li');li.append(a);ul.append(li);}
     legal.append(ul,el('p','th-note',data.datasetNote));
     const example=drawing(t);
-    main.replaceChildren(hero,group('Что запомнить',steps),...(example?[example]:[]),trap,legal,practice);
+    main.replaceChildren(hero,...chapters,...(example?[example]:[]),trap,...(entry?[quickCheck(entry)]:[]),legal,practice);
+    if(/^#(?:razdel-[1-4]|samoproverka)$/.test(location.hash)){
+      requestAnimationFrame(()=>document.getElementById(location.hash.slice(1))?.scrollIntoView());
+    }
   }
   if(topic)lesson(topic);else catalogue();
   main.removeAttribute('aria-busy');
