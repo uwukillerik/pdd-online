@@ -6,9 +6,12 @@ const button=(text,cls='practice-secondary')=>{const b=e('button',cls,text);b.ty
 const mount=$('practiceRoot'),dialog=$('practiceLightbox'),theme=$('practiceTheme');
 const params=new URLSearchParams(location.search);
 const requestedLabels=new Set(params.getAll('topic'));
+const ticketMode=document.body.dataset.practiceMode==='tickets';
 let picker,run,rules={},answers={};
-let pack=['','ABM','CD'].includes(params.get('category'))?params.get('category'):'';
-let count=10;
+let pack=['ABM','CD'].includes(params.get('category'))?params.get('category'):ticketMode?'ABM':'';
+let count=10, runType='ordered', rangeValue='', position='', activeTicket, runStart=1;
+let ticketGroup=1;
+
 const selected=new Set();
 function focus(heading,move=true){
  heading.tabIndex=-1;
@@ -31,18 +34,27 @@ function labelText(name,field){
 function option(text,value){
  const n=e('option','',text);n.value=value;return n;
 }
+function mainPicker(move=false){
+ return ticketMode?tickets(move):setups(move);
+}
 function setups(move=false){
  const title=e('h2','','Настрой тренировку');
  const form=e('form');
  const controls=e('div','practice-controls');
- const category=e('select','pr-input');
+ const category=e('select','pr-input'), order=e('select','pr-input');
+ category.name='category';order.name='order';
  category.append(option('Все категории',''),option('ABM','ABM'),option('CD','CD'));
  category.value=pack;
- const howMany=e('input','pr-input');
- howMany.name='count';howMany.type='number';howMany.inputMode='numeric';howMany.min='1';howMany.step='1';howMany.required=true;howMany.value=String(count);
- controls.append(labelText('Категория билетов',category),labelText('Вопросов',howMany));
- form.append(controls);
- const field=e('fieldset'),hint=e('p','practice-summary','Можно выбрать несколько тем. Без выбора будут доступны все темы.');
+ order.append(option('По порядку','ordered'),option('Случайно','random'));order.value=runType;
+ controls.append(labelText('Категория билетов',category),labelText('Порядок вопросов',order));
+ const extra=e('details','practice-position');
+ const positionName=e('summary','','Номера в билетах');
+ const positionField=e('select','pr-input');positionField.name='position';
+ positionField.append(option('Любые номера',''),option('Только № 1–10','first'),option('Только № 11–20','second'));
+ positionField.value=position;
+ extra.append(positionName,labelText('Отбор по исходным номерам',positionField),e('p','practice-summary','Например, № 11–20 из каждого билета. Это не диапазон в подборке.'));
+ form.append(controls,extra);
+ const field=e('fieldset'),hint=e('p','practice-summary','Выбери одну или несколько тем. Без выбора будут доступны все.');
  hint.id='practiceTopicHelp';
  field.setAttribute('aria-describedby',hint.id);
  field.append(e('legend','','Темы'),hint);
@@ -56,56 +68,149 @@ function setups(move=false){
  field.append(topicTools,topicList,empty);
  form.append(field);
  const countLine=e('p','practice-summary');countLine.id='practiceCount';countLine.setAttribute('role','status');
- howMany.setAttribute('aria-describedby',countLine.id);
+ const howMany=e('input','pr-input');
+ howMany.name='count';howMany.type='number';howMany.inputMode='numeric';howMany.min='1';howMany.step='1';howMany.required=true;howMany.value=String(count);
+ const howManyLabel=labelText('Вопросов',howMany);howManyLabel.className='practice-run-setting';
+ const range=e('select','pr-input');range.name='range';range.required=true;
+ const rangeLabel=labelText('Диапазон в подборке',range);rangeLabel.className='practice-run-setting';
+ howMany.setAttribute('aria-describedby',countLine.id);range.setAttribute('aria-describedby',countLine.id);
  const error=e('p','practice-error');error.setAttribute('role','alert');error.hidden=true;
  const start=button('Начать тренировку','primary practice-start');start.type='submit';
- form.append(countLine,error,start);
+ const settings=e('div','practice-run-controls');
+ settings.append(rangeLabel,howManyLabel,start);
+ form.append(countLine,error,settings);
  mount.replaceChildren(title,form);
- const rows=new Map();
- function refreshCount(trimCount=false){
-  const max=picker.candidates(pack,[...selected]).length;
+ const rows=new Map(), sections=new Map();
+ let openBeforeFilter=null;
+ function refreshCount(resetRange=false){
+  const max=picker.candidates(pack,[...selected],position).length;
+  positionName.textContent='Номера в билетах · '+(position==='first'?'1–10':position==='second'?'11–20':'все');
   howMany.max=String(max);
-  if(trimCount&&max&&Number(howMany.value)>max)howMany.value=String(max);
+  if(max&&Number(howMany.value)>max)howMany.value=String(max);
   countLine.textContent=(selected.size?'Тем выбрано: '+selected.size+' · ':'Все темы · ')+'Доступно вопросов: '+max;
   reset.disabled=!selected.size;
   start.disabled=!max;
   error.hidden=true;
+  const segments=PddPractice.ranges(max).map(({from,to})=>option(from+'–'+to,from+':'+to));
+  if(max)segments.splice(1,0,option('Все · '+max,'all'));
+  range.replaceChildren(...segments);
+  const old=resetRange?'':rangeValue;
+  range.value=segments.some(s=>s.value===old)?old:segments[0]?.value||'';
+  rangeValue=range.value;
+  const random=runType==='random';
+  rangeLabel.hidden=random;range.disabled=random||!max;
+  howManyLabel.hidden=!random;howMany.disabled=!random||!max;
  }
  function filterTopics(){
   const query=PddSearch.clean(filter.value);
-  for(const [name,row] of rows)row.hidden=Boolean(query&&!PddSearch.clean(name).includes(query));
+  if(query&&!openBeforeFilter)openBeforeFilter=new Map([...sections].map(([id,{details}])=>[id,Boolean(details?.open)]));
+  for(const [name,row] of rows){
+   const number=window.PddStudyTopics?.byLabel(name)?.number||'';
+   row.hidden=Boolean(query&&!PddSearch.clean(number+' '+name).includes(query));
+  }
+  for(const [id,{item,details,list}] of sections){
+   item.hidden=[...list.children].every(row=>row.hidden);
+   if(query&&details&&!item.hidden)details.open=true;
+   else if(!query&&details&&openBeforeFilter?.has(id))details.open=openBeforeFilter.get(id);
+  }
+  if(!query)openBeforeFilter=null;
   empty.hidden=[...rows.values()].some(row=>!row.hidden);
  }
- function reloadTopics(){
-  rows.clear();topicList.replaceChildren();
-  for(const {label,count:total} of picker.topics(pack)){
-   if(!total)selected.delete(label);
-   const item=e('li'), toggle=e('input');
-   toggle.type='checkbox';toggle.disabled=!total;toggle.checked=selected.has(label);
-   const caption=e('label');caption.append(toggle,e('span','',label),e('small','',String(total)));
-   toggle.addEventListener('change',()=>{
-    if(toggle.checked)selected.add(label);else selected.delete(label);
-    refreshCount(true);
-   });
-   item.append(caption);topicList.append(item);rows.set(label,item);
+ function reloadTopics(resetRange=false){
+  const wasOpen=new Map([...sections].map(([id,{details}])=>[id,Boolean(details?.open)]));
+  rows.clear();sections.clear();topicList.replaceChildren();
+  const totals=new Map(picker.topics(pack,position).map(({label,count:total})=>[label,total]));
+  const known=new Set(window.PddStudyTopics?.topics.map(t=>t.label)||[]);
+  const groups=[...(window.PddStudyTopics?.groups||[])];
+  const rest=[...totals.keys()].filter(name=>!known.has(name));
+  if(rest.length)groups.push({id:'other',title:'Другие темы',labels:rest});
+  for(const group of groups){
+   const item=e('li','practice-topic-group'), details=e('details');
+   const groupCount=picker.candidates(pack,group.labels,position).length;
+   details.open=wasOpen.get(group.id)??group.labels.some(name=>selected.has(name));
+   const summary=e('summary','practice-topic-title');
+   if(group.number)summary.append(e('span','practice-topic-number',String(group.number)));
+   const name=e('span','',group.title);name.className='practice-topic-group-name';
+   summary.append(name,e('small','',String(groupCount)));
+   const list=e('ul','practice-topic-items');
+   details.append(summary,list);item.append(details);topicList.append(item);
+   sections.set(group.id,{item,details,list});
+   for(const label of group.labels){
+    const total=totals.get(label)||0;
+    const row=e('li'), toggle=e('input');
+    toggle.type='checkbox';toggle.checked=selected.has(label);toggle.disabled=!total&&!toggle.checked;
+    const caption=e('label'), text=e('span','practice-topic-label');
+    const number=window.PddStudyTopics?.byLabel(label)?.number;
+    if(number)text.append(e('small','practice-topic-subnumber',number));
+    text.append(e('span','',label));
+    caption.append(toggle,text,e('small','',String(total)));
+    toggle.addEventListener('change',()=>{
+     if(toggle.checked)selected.add(label);else selected.delete(label);
+     toggle.disabled=!total&&!toggle.checked;
+     refreshCount(true);
+    });
+    row.append(caption);list.append(row);rows.set(label,row);
+   }
   }
-  refreshCount(true);filterTopics();
+  refreshCount(resetRange);filterTopics();
  }
- category.addEventListener('change',()=>{pack=category.value;reloadTopics();});
+ category.addEventListener('change',()=>{pack=category.value;reloadTopics(true);});
+ order.addEventListener('change',()=>{runType=order.value;refreshCount();});
+ positionField.addEventListener('change',()=>{position=positionField.value;reloadTopics(true);});
+ range.addEventListener('change',()=>{rangeValue=range.value;});
  filter.addEventListener('input',filterTopics);
- reset.addEventListener('click',()=>{selected.clear();for(const row of rows.values())row.querySelector('input').checked=false;refreshCount(false);});
+ reset.addEventListener('click',()=>{selected.clear();reloadTopics(true);});
  howMany.addEventListener('input',()=>{error.hidden=true;});
  form.addEventListener('submit',event=>{
   event.preventDefault();
   try {
-   count=Number(howMany.value);
-   run=PddPractice.session(picker.draw(pack,[...selected],count));
+   const scope=[...selected];
+   runStart=1;
+   if(runType==='random'){
+    count=Number(howMany.value);
+    run=PddPractice.session(picker.draw(pack,scope,count,undefined,position));
+   }else if(rangeValue==='all'){
+    run=PddPractice.session(picker.candidates(pack,scope,position));
+   }else{
+    const [from,to]=rangeValue.split(':').map(Number);
+    run=PddPractice.session(picker.range(pack,scope,from,to,position));runStart=from;
+   }
    renderQuestion(true);
   } catch(err){
    error.textContent=err.message;error.hidden=false;
   }
  });
  reloadTopics();if(move)focus(title);
+}
+function tickets(move=false){
+ const title=e('h2','','Выбери билет');
+ const controls=e('div','practice-ticket-controls');
+ const category=e('select','pr-input');category.name='category';
+ category.append(option('ABM','ABM'),option('CD','CD'));category.value=pack;
+ controls.append(labelText('Категория билетов',category));
+ const slices=e('div','practice-ticket-groups');slices.setAttribute('role','group');slices.setAttribute('aria-label','Группы билетов');
+ const grid=e('div','practice-tickets-grid');grid.setAttribute('role','group');grid.setAttribute('aria-label','Номера билетов');
+ const error=e('p','practice-error');error.setAttribute('role','alert');error.hidden=true;
+ for(const {from,to} of PddPractice.ranges(40)){
+  const choice=button(from+'–'+to,'practice-secondary practice-ticket-group');choice.dataset.from=from;
+  choice.addEventListener('click',()=>{ticketGroup=from;showGroup();});
+  slices.append(choice);
+ }
+ function showGroup(){
+  for(const choice of slices.children)choice.setAttribute('aria-pressed',String(Number(choice.dataset.from)===ticketGroup));
+  grid.replaceChildren();
+  for(let n=ticketGroup;n<ticketGroup+10;n++){
+   const choice=button(String(n),'practice-secondary practice-ticket');choice.setAttribute('aria-label','Билет '+n);
+   choice.addEventListener('click',()=>{
+    try{run=PddPractice.session(picker.ticket(pack,n));activeTicket=n;runStart=1;renderQuestion(true);}
+    catch(err){error.textContent=err.message;error.hidden=false;}
+   });
+   grid.append(choice);
+  }
+ }
+ category.addEventListener('change',()=>{pack=category.value;error.hidden=true;showGroup();});
+ mount.replaceChildren(title,controls,slices,grid,error);
+ showGroup();if(move)focus(title);
 }
 function link(text,href){
  const a=e('a','',text);
@@ -146,10 +251,10 @@ function renderQuestion(move=false){
  const {question:q,index,total}=run.view();
  if(!q){renderResult();return;}
  const top=e('div','practice-topbar');
- top.append(e('strong','','Вопрос '+(index+1)+' из '+total));
- const back=button('Настроить заново');
+ top.append(e('strong','',runStart===1?'Вопрос '+(index+1)+' из '+total:'Вопрос №'+(runStart+index)+' · '+(index+1)+' из '+total));
+ const back=button(ticketMode?'К билетам':'Настроить заново');
  back.addEventListener('click',()=>{
-  if(index===0&&!run.view().answer||window.confirm('Начать новую тренировку? Текущий результат не сохранится.'))setups(true);
+  if((index===0&&!run.view().answer)||window.confirm('Выйти из решения? Текущий результат не сохранится.'))mainPicker(true);
  });
  top.append(back);
  const bar=e('progress','practice-progress');bar.max=total;bar.value=index;bar.setAttribute('aria-label','Отвечено вопросов');
@@ -194,15 +299,18 @@ function renderResult(){
  const score=e('p','practice-score',correct+' / '+total);
  const outcomes=e('p','practice-summary',misses.length?'Правильных ответов: '+correct+' · ошибок: '+misses.length:'Все ответы верные');
  const controls=e('div','practice-bottom');
- const again=button('Новая тренировка','primary');again.addEventListener('click',()=>setups(true));controls.append(again);
+ const again=button(ticketMode?'Выбрать билет':'Новая тренировка','primary');again.addEventListener('click',()=>mainPicker(true));controls.append(again);
+ if(ticketMode&&activeTicket){
+  const same=button('Решить билет заново');same.addEventListener('click',()=>{run=PddPractice.session(picker.ticket(pack,activeTicket));runStart=1;renderQuestion(true);});controls.append(same);
+ }
  if(misses.length){
-  const repeat=button('Повторить ошибки');repeat.addEventListener('click',()=>{run=PddPractice.session(misses.map(r=>r.q));renderQuestion(true);});controls.append(repeat);
+  const repeat=button('Повторить ошибки');repeat.addEventListener('click',()=>{run=PddPractice.session(misses.map(r=>r.q));runStart=1;renderQuestion(true);});controls.append(repeat);
  }
  mount.replaceChildren(title,score,outcomes,controls);
  if(misses.length){
   const list=e('ol','practice-review');
   for(const {q,option} of misses){
-   const item=e('li'), detail=e('details');detail.append(e('summary','',q.q));
+   const item=e('li'), detail=e('details');detail.append(e('summary','',q.q),e('p','practice-meta',q.k+' · билет '+q.b+' · вопрос '+q.n));
    const pic=diagram(q);if(pic)detail.append(pic);
    detail.append(e('p','','Твой ответ: '+q.a[option]),e('p','','Правильный ответ: '+q.a[q.c]),ruleText(q));item.append(detail);list.append(item);
   }
@@ -220,7 +328,7 @@ Promise.all([
   const theoryId=window.PDD_THEORY?.topicForLabel?.(label)?.id;
   if(total&&(requestedLabels.has(label)||requestedLabels.has(theoryId)))selected.add(label);
  }
- setups();
+ mainPicker();
 }).catch(()=>{
  const msg=e('p','','Не удалось загрузить билеты. Проверь подключение и повтори.');
  msg.setAttribute('role','alert');

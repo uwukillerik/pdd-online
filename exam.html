@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101c1b">
+  <meta name="description" content="Тренировочный экзамен ПДД по билетам ABM и CD с таймером и разбором ошибок.">
+  <title>Тренировочный экзамен · ПДД Поиск</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="exam.css">
+  <script>
+    try { document.documentElement.dataset.theme = localStorage.getItem('pdd-poisk-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch {}
+  </script>
+  <script src="exam-engine.js" defer></script>
+  <script src="exam.js" defer></script>
+</head>
+<body>
+  <header class="ex-nav">
+    <a class="ex-brand" href="index.html">ПДД Поиск</a>
+    <nav aria-label="Разделы сайта"><a href="index.html">Поиск</a><a href="theory.html">Теория</a><a href="practice.html">Тренировка</a><span aria-current="page">Экзамен</span></nav>
+    <button id="theme" class="ex-theme" type="button" aria-label="Тёмная тема" aria-pressed="false">●</button>
+  </header>
+  <main class="ex-main" id="exam" aria-busy="true">
+    <h1>Тренировочный экзамен</h1><p role="status">Загружаем билеты…</p>
+  </main>
+  <footer class="ex-footer">Независимый учебный сервис. Результат не является официальной оценкой Госавтоинспекции.</footer>
+  <dialog id="diagram">
+    <button type="button" class="ex-quiet" data-close>Закрыть</button>
+    <img alt="Увеличенная дорожная схема">
+  </dialog>
+  <dialog id="finish">
+    <h2>Завершить попытку?</h2>
+    <p>Оставшиеся вопросы не будут проверены. Результат будет «Не сдал».</p>
+    <form method="dialog" class="ex-actions">
+      <button value="cancel" class="ex-quiet">Продолжить</button>
+      <button value="stop" class="ex-danger">Завершить</button>
+    </form>
+  </dialog>
+  <noscript>Для тренировочного экзамена нужен JavaScript.</noscript>
+</body>
+</html>
