@@ -152,10 +152,10 @@ function setups(move=false){
  const group=e('select','pr-input');group.name='topic-group';
  group.append(option('Все разделы',''));
  for(const item of manifest?.groups||[])group.append(option(item.number+'. '+item.title,item.id));
- const selectAll=button('Выбрать все темы'),reset=button('Снять выбор');
+ const selectAll=button('Выбрать все темы','practice-secondary practice-select-all'),reset=button('Снять выбор');
  const multiActions=e('div','practice-topic-buttons');multiActions.append(selectAll,reset);
  const topicTools=e('div','practice-topic-tools practice-topic-tools--flat');
- topicTools.append(filter,labelText('Раздел',group));
+ topicTools.append(labelText('Поиск темы',filter),labelText('Раздел',group));
  const empty=e('p','practice-summary','Нет тем по этому запросу.');
  empty.hidden=true;
  const numberList=e('div','practice-topic-numbers');
@@ -228,7 +228,8 @@ function setups(move=false){
    const row=e('li'), toggle=e('input');
    toggle.type='checkbox';toggle.checked=selected.has(label);toggle.disabled=!total&&!toggle.checked;
    toggle.setAttribute('aria-label','Выбрать тему: '+label);
-   const check=e('label','practice-topic-toggle');check.append(toggle);
+   const check=e('label','practice-topic-toggle'),mark=e('span','practice-check-mark');
+   mark.setAttribute('aria-hidden','true');check.append(toggle,mark);
    const topic=e('a','practice-topic-link');topic.href=topicUrl(label);
    const text=e('span','practice-topic-label');
    const number=displayNumber(label);
