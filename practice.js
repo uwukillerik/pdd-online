@@ -9,7 +9,8 @@ const requestedLabels=new Set(params.getAll('topic'));
 const ticketMode=document.body.dataset.practiceMode==='tickets';
 let picker,run,rules={},answers={};
 let pack=['ABM','CD'].includes(params.get('category'))?params.get('category'):ticketMode?'ABM':'';
-let count=10, runType='ordered', rangeValue='', position='', activeTicket, runStart=1;
+let count=10, runType='ordered', rangeValue='', position=['first','second'].includes(params.get('position'))?params.get('position'):'', activeTicket, runStart=1;
+let soloTopic='', topicItem=0, questionPage=1;
 let ticketGroup=1;
 
 const selected=new Set();
@@ -37,8 +38,27 @@ function option(text,value){
 function mainPicker(move=false){
  return ticketMode?tickets(move):setups(move);
 }
+function topicUrl(label){
+ const next=new URLSearchParams();
+ if(label)next.set('topic',label);
+ if(pack)next.set('category',pack);
+ if(position)next.set('position',position);
+ return 'practice.html'+(next.size?'?'+next:'');
+}
+function openTopicQuestion(number,move=true){
+ const set=picker.candidates(pack,[soloTopic],position);
+ if(!set[number-1])return;
+ topicItem=number;
+ questionPage=Math.floor((number-1)/10)*10+1;
+ run=PddPractice.session([set[number-1]]);
+ runStart=number;
+ renderQuestion(move);
+}
 function setups(move=false){
- const title=e('h2','','Настрой тренировку');
+ topicItem=0;
+ const manifest=window.PddStudyTopics;
+ const soloMeta=manifest?.byLabel(soloTopic);
+ const title=e('h2','',soloTopic?(soloMeta?.number?soloMeta.number+' · ':'')+soloTopic:'Выбери темы');
  const form=e('form');
  const controls=e('div','practice-controls');
  const category=e('select','pr-input'), order=e('select','pr-input');
@@ -54,19 +74,6 @@ function setups(move=false){
  positionField.value=position;
  extra.append(positionName,labelText('Отбор по исходным номерам',positionField),e('p','practice-summary','Например, № 11–20 из каждого билета. Это не диапазон в подборке.'));
  form.append(controls,extra);
- const field=e('fieldset'),hint=e('p','practice-summary','Выбери одну или несколько тем. Без выбора будут доступны все.');
- hint.id='practiceTopicHelp';
- field.setAttribute('aria-describedby',hint.id);
- field.append(e('legend','','Темы'),hint);
- const topicTools=e('div','practice-topic-tools'), filter=e('input','pr-input');
- filter.type='search';filter.placeholder='Например, знаки';filter.setAttribute('aria-label','Найти тему');
- const reset=button('Снять выбор');
- topicTools.append(filter,reset);
- const topicList=e('ul','practice-topics');topicList.setAttribute('aria-label','Список тем');
- const empty=e('p','practice-summary','Нет тем по этому запросу.');
- empty.hidden=true;
- field.append(topicTools,topicList,empty);
- form.append(field);
  const countLine=e('p','practice-summary');countLine.id='practiceCount';countLine.setAttribute('role','status');
  const howMany=e('input','pr-input');
  howMany.name='count';howMany.type='number';howMany.inputMode='numeric';howMany.min='1';howMany.step='1';howMany.required=true;howMany.value=String(count);
@@ -78,17 +85,65 @@ function setups(move=false){
  const start=button('Начать тренировку','primary practice-start');start.type='submit';
  const settings=e('div','practice-run-controls');
  settings.append(rangeLabel,howManyLabel,start);
- form.append(countLine,error,settings);
- mount.replaceChildren(title,form);
- const rows=new Map(), sections=new Map();
- let openBeforeFilter=null;
+ const actionBar=e('div','practice-topic-actions');actionBar.append(countLine,error,settings);
+ const scopeTitle=e('a','practice-topic-back','← Все темы');scopeTitle.href=topicUrl('');
+ const topicList=e('ul','practice-topics practice-topics--flat');topicList.setAttribute('aria-label','Список тем');
+ const filter=e('input','pr-input');
+ filter.type='search';filter.placeholder='Например, знаки';filter.setAttribute('aria-label','Найти тему');
+ const group=e('select','pr-input');group.name='topic-group';
+ group.append(option('Все разделы',''));
+ for(const item of manifest?.groups||[])group.append(option(item.number+'. '+item.title,item.id));
+ const selectAll=button('Выбрать все темы'),reset=button('Снять выбор');
+ const multiActions=e('div','practice-topic-buttons');multiActions.append(selectAll,reset);
+ const topicTools=e('div','practice-topic-tools practice-topic-tools--flat');
+ topicTools.append(filter,labelText('Раздел',group));
+ const empty=e('p','practice-summary','Нет тем по этому запросу.');
+ empty.hidden=true;
+ const numberList=e('div','practice-topic-numbers');
+ const rows=new Map();
+ let allLabels=[];
+ const allSelected=()=>allLabels.length>0&&allLabels.every(label=>selected.has(label));
+ const scope=()=>soloTopic?[soloTopic]:allSelected()?[]:[...selected];
+ if(soloTopic){
+  form.append(actionBar,numberList);
+  mount.replaceChildren(scopeTitle,title,form);
+ }else{
+  form.append(topicTools,multiActions,actionBar,topicList,empty);
+  mount.replaceChildren(title,form);
+ }
+ function showQuestionNumbers(max){
+  numberList.replaceChildren();
+  if(!max)return;
+  const subtitle=e('h3','','Вопросы темы');
+  const pages=e('select','pr-input');pages.name='question-page';
+  const ranges=PddPractice.ranges(max);
+  if(!ranges.some(p=>p.from===questionPage))questionPage=1;
+  for(const p of ranges)pages.append(option(p.from+'–'+p.to,String(p.from)));
+  pages.value=String(questionPage);
+  const grid=e('div','practice-topic-number-grid');
+  grid.setAttribute('role','group');grid.setAttribute('aria-label','Номера вопросов темы');
+  const numbers=()=>{
+   grid.replaceChildren();
+   const segment=ranges.find(x=>x.from===questionPage);
+   if(!segment)return;
+   for(let n=segment.from;n<=segment.to;n++){
+    const choice=button(String(n));choice.setAttribute('aria-label','Вопрос '+n);
+    choice.addEventListener('click',()=>openTopicQuestion(n));
+    grid.append(choice);
+   }
+  };
+  pages.addEventListener('change',()=>{questionPage=Number(pages.value);numbers();});
+  numberList.append(subtitle,e('p','practice-summary','Открой любой вопрос и разберись с ответом.'),labelText('Показать номера',pages),grid);
+  numbers();
+ }
  function refreshCount(resetRange=false){
-  const max=picker.candidates(pack,[...selected],position).length;
+  const max=picker.candidates(pack,scope(),position).length;
   positionName.textContent='Номера в билетах · '+(position==='first'?'1–10':position==='second'?'11–20':'все');
   howMany.max=String(max);
   if(max&&Number(howMany.value)>max)howMany.value=String(max);
-  countLine.textContent=(selected.size?'Тем выбрано: '+selected.size+' · ':'Все темы · ')+'Доступно вопросов: '+max;
+  countLine.textContent=(soloTopic?'':selected.size?'Тем выбрано: '+selected.size+' · ':'Все темы · ')+'Доступно вопросов: '+max;
   reset.disabled=!selected.size;
+  selectAll.setAttribute('aria-pressed',String(allSelected()));
   start.disabled=!max;
   error.hidden=true;
   const segments=PddPractice.ranges(max).map(({from,to})=>option(from+'–'+to,from+':'+to));
@@ -100,80 +155,67 @@ function setups(move=false){
   const random=runType==='random';
   rangeLabel.hidden=random;range.disabled=random||!max;
   howManyLabel.hidden=!random;howMany.disabled=!random||!max;
+  scopeTitle.href=topicUrl('');
+  if(soloTopic)showQuestionNumbers(max);
  }
  function filterTopics(){
   const query=PddSearch.clean(filter.value);
-  if(query&&!openBeforeFilter)openBeforeFilter=new Map([...sections].map(([id,{details}])=>[id,Boolean(details?.open)]));
-  for(const [name,row] of rows){
-   const number=window.PddStudyTopics?.byLabel(name)?.number||'';
-   row.hidden=Boolean(query&&!PddSearch.clean(number+' '+name).includes(query));
+  for(const [name,{row,meta}] of rows){
+   row.hidden=Boolean(group.value&&meta?.groupId!==group.value)||Boolean(query&&!PddSearch.clean((meta?.number||'')+' '+name).includes(query));
   }
-  for(const [id,{item,details,list}] of sections){
-   item.hidden=[...list.children].every(row=>row.hidden);
-   if(query&&details&&!item.hidden)details.open=true;
-   else if(!query&&details&&openBeforeFilter?.has(id))details.open=openBeforeFilter.get(id);
-  }
-  if(!query)openBeforeFilter=null;
-  empty.hidden=[...rows.values()].some(row=>!row.hidden);
+  empty.hidden=[...rows.values()].some(({row})=>!row.hidden);
  }
  function reloadTopics(resetRange=false){
-  const wasOpen=new Map([...sections].map(([id,{details}])=>[id,Boolean(details?.open)]));
-  rows.clear();sections.clear();topicList.replaceChildren();
+  rows.clear();topicList.replaceChildren();
   const totals=new Map(picker.topics(pack,position).map(({label,count:total})=>[label,total]));
-  const known=new Set(window.PddStudyTopics?.topics.map(t=>t.label)||[]);
-  const groups=[...(window.PddStudyTopics?.groups||[])];
-  const rest=[...totals.keys()].filter(name=>!known.has(name));
-  if(rest.length)groups.push({id:'other',title:'Другие темы',labels:rest});
-  for(const group of groups){
-   const item=e('li','practice-topic-group'), details=e('details');
-   const groupCount=picker.candidates(pack,group.labels,position).length;
-   details.open=wasOpen.get(group.id)??group.labels.some(name=>selected.has(name));
-   const summary=e('summary','practice-topic-title');
-   if(group.number)summary.append(e('span','practice-topic-number',String(group.number)));
-   const name=e('span','',group.title);name.className='practice-topic-group-name';
-   summary.append(name,e('small','',String(groupCount)));
-   const list=e('ul','practice-topic-items');
-   details.append(summary,list);item.append(details);topicList.append(item);
-   sections.set(group.id,{item,details,list});
-   for(const label of group.labels){
-    const total=totals.get(label)||0;
-    const row=e('li'), toggle=e('input');
-    toggle.type='checkbox';toggle.checked=selected.has(label);toggle.disabled=!total&&!toggle.checked;
-    const caption=e('label'), text=e('span','practice-topic-label');
-    const number=window.PddStudyTopics?.byLabel(label)?.number;
-    if(number)text.append(e('small','practice-topic-subnumber',number));
-    text.append(e('span','',label));
-    caption.append(toggle,text,e('small','',String(total)));
-    toggle.addEventListener('change',()=>{
-     if(toggle.checked)selected.add(label);else selected.delete(label);
-     toggle.disabled=!total&&!toggle.checked;
-     refreshCount(true);
-    });
-    row.append(caption);list.append(row);rows.set(label,row);
-   }
+  allLabels=[...(manifest?.topics||[]).map(t=>t.label),...[...totals.keys()].filter(name=>!manifest?.byLabel(name))];
+  if(!soloTopic)for(const label of allLabels){
+   const total=totals.get(label)||0,meta=manifest?.byLabel(label);
+   const row=e('li'), toggle=e('input');
+   toggle.type='checkbox';toggle.checked=selected.has(label);toggle.disabled=!total&&!toggle.checked;
+   toggle.setAttribute('aria-label','Выбрать тему: '+label);
+   const check=e('label','practice-topic-toggle');check.append(toggle);
+   const topic=e('a','practice-topic-link');topic.href=topicUrl(label);
+   const text=e('span','practice-topic-label');
+   if(meta?.number)text.append(e('small','practice-topic-subnumber',meta.number));
+   text.append(e('span','',label));
+   const size=e('small','practice-topic-count',String(total));size.setAttribute('aria-label','Вопросов: '+total);
+   topic.append(text,size);
+   toggle.addEventListener('change',()=>{
+    if(toggle.checked)selected.add(label);else selected.delete(label);
+    toggle.disabled=!total&&!toggle.checked;
+    refreshCount(true);
+   });
+   row.append(check,topic);topicList.append(row);rows.set(label,{row,meta,toggle});
   }
   refreshCount(resetRange);filterTopics();
  }
- category.addEventListener('change',()=>{pack=category.value;reloadTopics(true);});
+ category.addEventListener('change',()=>{pack=category.value;questionPage=1;reloadTopics(rangeValue!=='all');});
  order.addEventListener('change',()=>{runType=order.value;refreshCount();});
- positionField.addEventListener('change',()=>{position=positionField.value;reloadTopics(true);});
+ positionField.addEventListener('change',()=>{position=positionField.value;questionPage=1;reloadTopics(rangeValue!=='all');});
  range.addEventListener('change',()=>{rangeValue=range.value;});
  filter.addEventListener('input',filterTopics);
+ group.addEventListener('change',filterTopics);
+ selectAll.addEventListener('click',()=>{
+  allLabels.forEach(label=>selected.add(label));
+  for(const {toggle} of rows.values()){toggle.checked=true;toggle.disabled=false;}
+  runType='ordered';order.value=runType;rangeValue='all';
+  refreshCount();
+ });
  reset.addEventListener('click',()=>{selected.clear();reloadTopics(true);});
  howMany.addEventListener('input',()=>{error.hidden=true;});
  form.addEventListener('submit',event=>{
   event.preventDefault();
   try {
-   const scope=[...selected];
-   runStart=1;
+   const chosen=scope();topicItem=0;runStart=1;
    if(runType==='random'){
     count=Number(howMany.value);
-    run=PddPractice.session(picker.draw(pack,scope,count,undefined,position));
+    run=PddPractice.session(picker.draw(pack,chosen,count,undefined,position));
    }else if(rangeValue==='all'){
-    run=PddPractice.session(picker.candidates(pack,scope,position));
+    run=PddPractice.session(picker.candidates(pack,chosen,position));
    }else{
     const [from,to]=rangeValue.split(':').map(Number);
-    run=PddPractice.session(picker.range(pack,scope,from,to,position));runStart=from;
+    run=PddPractice.session(picker.range(pack,chosen,from,to,position));runStart=from;
    }
    renderQuestion(true);
   } catch(err){
@@ -251,17 +293,27 @@ function renderQuestion(move=false){
  const {question:q,index,total}=run.view();
  if(!q){renderResult();return;}
  const top=e('div','practice-topbar');
- top.append(e('strong','',runStart===1?'Вопрос '+(index+1)+' из '+total:'Вопрос №'+(runStart+index)+' · '+(index+1)+' из '+total));
- const back=button(ticketMode?'К билетам':'Настроить заново');
+ const soloTotal=topicItem?picker.candidates(pack,[soloTopic],position).length:0;
+ top.append(e('strong','',topicItem?'Вопрос №'+topicItem+' из '+soloTotal:runStart===1?'Вопрос '+(index+1)+' из '+total:'Вопрос №'+(runStart+index)+' · '+(index+1)+' из '+total));
+ const back=button(topicItem?'К вопросам темы':ticketMode?'К билетам':'Настроить заново');
  back.addEventListener('click',()=>{
-  if((index===0&&!run.view().answer)||window.confirm('Выйти из решения? Текущий результат не сохранится.'))mainPicker(true);
+  if(topicItem||(index===0&&!run.view().answer)||window.confirm('Выйти из решения? Текущий результат не сохранится.'))mainPicker(true);
  });
  top.append(back);
  const bar=e('progress','practice-progress');bar.max=total;bar.value=index;bar.setAttribute('aria-label','Отвечено вопросов');
  const title=e('h2','',q.q),meta=e('p','practice-meta',q.k+' · билет '+q.b+' · вопрос '+q.n);
  const options=e('div','practice-options');options.setAttribute('role','group');options.setAttribute('aria-label','Варианты ответа');
  const feedback=e('div');feedback.hidden=true;
- mount.replaceChildren(top,bar,meta,title);
+ mount.replaceChildren(top);
+ if(topicItem){
+  const nav=e('div','practice-topic-question-nav');
+  const prev=button('← Предыдущий'),next=button('Следующий →');
+  prev.disabled=topicItem<=1;next.disabled=topicItem>=soloTotal;
+  prev.addEventListener('click',()=>openTopicQuestion(topicItem-1));
+  next.addEventListener('click',()=>openTopicQuestion(topicItem+1));
+  nav.append(prev,next);mount.append(nav);
+ }else mount.append(bar);
+ mount.append(meta,title);
  const picture=diagram(q);if(picture)mount.append(picture);
  mount.append(options,feedback);
  const buttons=q.a.map((text,i)=>{
@@ -282,8 +334,11 @@ function renderQuestion(move=false){
    const box=e('div','practice-feedback'+(result.correct?'':' is-wrong'));
    const state=e('h3','',result.correct?'Верно':'Неверно');
    box.append(state,e('p','',result.correct?'':'Правильный ответ: '+q.a[q.c]));
-   const next=button(index+1===total?'Посмотреть результат':'Следующий вопрос','primary practice-next');
-   next.addEventListener('click',()=>{if(run.next())renderQuestion(true);});
+   const next=button(topicItem?(topicItem===soloTotal?'К вопросам темы':'Следующий вопрос'):index+1===total?'Посмотреть результат':'Следующий вопрос','primary practice-next');
+   next.addEventListener('click',()=>{
+    if(topicItem){if(topicItem<soloTotal)openTopicQuestion(topicItem+1);else mainPicker(true);}
+    else if(run.next())renderQuestion(true);
+   });
    feedback.replaceChildren(box,ruleText(q),next);feedback.hidden=false;
    state.tabIndex=-1;state.focus({preventScroll:true});
    feedback.scrollIntoView({block:matchMedia('(max-width:680px)').matches?'start':'nearest'});
@@ -324,10 +379,11 @@ Promise.all([
 ]).then(([rows,data])=>{
  rules=data.rules||{};answers=data.answers||{};
  picker=PddPractice.picker(PddSearch.create(rows,answers),rows);
- for(const {label,count:total} of picker.topics(pack)){
+ for(const {label} of picker.topics(pack)){
   const theoryId=window.PDD_THEORY?.topicForLabel?.(label)?.id;
-  if(total&&(requestedLabels.has(label)||requestedLabels.has(theoryId)))selected.add(label);
+  if(requestedLabels.has(label)||requestedLabels.has(theoryId))selected.add(label);
  }
+ if(!ticketMode&&requestedLabels.size===1&&selected.size===1)soloTopic=[...selected][0];
  mainPicker();
 }).catch(()=>{
  const msg=e('p','','Не удалось загрузить билеты. Проверь подключение и повтори.');

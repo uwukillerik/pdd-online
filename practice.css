@@ -75,3 +75,23 @@
  .practice-page .bar-actions{flex:0 1 auto;min-width:0;justify-content:flex-end;flex-wrap:wrap;gap:4px;padding-block:4px}
  .practice-page .practice-home{padding-inline:7px;font-size:.81rem}
 }
+.practice-topic-tools--flat{align-items:end;grid-template-columns:repeat(2,minmax(0,1fr))}
+.practice-topic-tools--flat label,.practice-topic-numbers label{display:grid;gap:4px;font-size:.88rem;font-weight:750}
+.practice-topic-buttons,.practice-topic-question-nav{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 10px}
+.practice-topic-buttons .practice-secondary[aria-pressed=true]{color:var(--pr-ok-ink);background:var(--pr-ok);border-color:var(--pr-ok-ink)}
+.practice-topic-actions{padding:9px 0 10px}
+.practice-topics.practice-topics--flat{max-height:none;overflow:visible;overscroll-behavior:auto;margin-top:8px}
+.practice-topics--flat>li{display:grid;grid-template-columns:42px minmax(0,1fr);align-items:stretch}
+.practice-topics--flat>li:first-child{border-radius:9px 9px 0 0}.practice-topics--flat>li:last-child{border-radius:0 0 9px 9px}
+.practice-topics--flat>li:has(input:checked){background:var(--pr-ok)}
+.practice-topics--flat .practice-topic-toggle{display:grid;place-items:center;min-height:44px;padding:0}
+.practice-topics--flat .practice-topic-toggle:has(input:checked){background:transparent}
+.practice-topic-link{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;min-height:44px;padding:6px 12px 6px 1px;color:var(--ink);text-decoration:none}
+.practice-topic-link:hover .practice-topic-label>span{text-decoration:underline}
+.practice-topic-link:focus-visible{outline-offset:-3px}
+.practice-topic-count{border-radius:7px;min-width:2.4em;background:var(--pr-sub);padding:2px 6px;text-align:right}
+.practice-topic-back{display:inline-flex;align-items:center;min-height:44px;color:var(--accent);font-weight:750}
+.practice-topic-numbers{margin-top:11px;padding-top:14px;border-top:1px solid var(--pr-line)}
+.practice-topic-numbers label{max-width:230px}
+.practice-topic-number-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin-top:9px}
+@media(min-width:650px){.practice-topic-number-grid{grid-template-columns:repeat(10,minmax(0,1fr))}}
